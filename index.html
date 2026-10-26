@@ -2152,6 +2152,22 @@ function loadXlsxLib(){
   });
   return _xlsxLoading;
 }
+// v1.74: ExcelJS untuk MEMBUAT template .xlsx bergaya (warna, kunci kolom, validasi 0–100).
+let _exceljsLoading=null;
+function loadExcelJsLib(){
+  if(window.ExcelJS) return Promise.resolve(window.ExcelJS);
+  if(!_exceljsLoading) _exceljsLoading=new Promise((resolve,reject)=>{
+    const sc=document.createElement('script');
+    sc.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    sc.onload=()=>resolve(window.ExcelJS); sc.onerror=()=>{ _exceljsLoading=null; reject(new Error('Pustaka pembuat Excel gagal dimuat (cek koneksi internet).')); };
+    document.head.appendChild(sc);
+  });
+  return _exceljsLoading;
+}
+function downloadBlob(blob, filename){
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
 // Hasil: array baris (baris pertama = header), semua sel berupa teks.
 async function readStudentImportFile(file){
   const name=file.name.toLowerCase();
@@ -3104,9 +3120,9 @@ function renderInput(){
     <div class="panel">
       <div class="toolbar">
         <h2 style="margin:0;">Input Nilai</h2>
-        <div style="display:flex; gap:8px;">
-          ${state.gradePeriod&&itemColumns.length?`<button type="button" class="btn btn-outline btn-sm" id="tpl-nilai" title="Unduh file CSV berisi NIS, nama siswa, dan semua kolom nilai kelas ini untuk diisi di Excel">⬇ Template CSV</button>`:''}
-          ${editable?`<label class="btn btn-outline btn-sm" style="cursor:pointer;">Import CSV Nilai<input type="file" id="import-nilai" accept=".csv" style="display:none;"></label>`:'<span class="badge badge-blue">Tampilan Guru — hanya lihat</span>'}
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          ${state.gradePeriod&&itemColumns.length?`<button type="button" class="btn btn-outline btn-sm" id="tpl-xlsx" title="Unduh file Excel berisi daftar siswa kelas ini dan kotak isian untuk setiap kolom nilai">⬇ Template Excel</button><button type="button" class="btn btn-outline btn-sm" id="tpl-nilai" title="Template yang sama dalam format CSV">⬇ CSV</button>`:''}
+          ${editable?`<label class="btn btn-primary btn-sm" style="cursor:pointer;">⬆ Import Nilai (Excel/CSV)<input type="file" id="import-nilai" accept=".xlsx,.csv" style="display:none;"></label>`:'<span class="badge badge-blue">Tampilan Guru — hanya lihat</span>'}
         </div>
       </div>
       ${locked?'<div class="flow-note">🔒 Periode nilai ini <strong>TERKUNCI</strong>. Nilai dapat dilihat, tetapi tidak dapat diubah.</div>':''}
@@ -3124,92 +3140,181 @@ function renderInput(){
     </div>`;
   bindCtxBar(renderInput);
 
-  // v1.73: template impor = NIS, NAMA, lalu satu kolom per item nilai (judul persis nama kolom di layar).
-  // Pemisah ";" dan desimal koma agar langsung rapi di Excel berbahasa Indonesia; nilai yang sudah ada ikut terisi.
+  // ---------- Template & impor nilai (v1.73 CSV, v1.74 Excel) ----------
+  // Satu kolom per item nilai, urut seperti di layar. Nilai yang sudah ada ikut terisi.
+  const tplCols=()=>dynamicMode
+    ? itemColumns.map(({gc,item})=>({key:item.id, name:item.name, group:`${gc.name} (${gc.weight}%)`, value:st=>dynamicItemScoreValue(st.id,item.id), match:{grade_component_item_id:item.id}, extra:{grade_component_item_id:item.id, component_id:null}}))
+    : itemColumns.map(({legacy:c})=>({key:c.id, name:c.name, group:`${c.name} (${c.weight}%)`, value:st=>scoreValue(st.id,c.id), match:{component_id:c.id}, extra:{component_id:c.id}}));
+  const safeName=t=>String(t||'').replace(/[^A-Za-z0-9-]+/g,'_');
+  const tplBase=()=>`Template-Nilai-${safeName(className(state.activeClassId))}-${safeName(subjectName(state.activeSubjectId))}-${safeName(state.semester)}`;
+  const yearNameNow=()=>(state.academicYears.find(y=>y.id===state.activeAcademicYearId)||{}).name||'';
+
+  // CSV: pemisah ";" dan desimal koma agar langsung rapi di Excel berbahasa Indonesia.
   document.getElementById('tpl-nilai')?.addEventListener('click', ()=>{
     const q=v=>{ const t=String(v??''); return /[;"\n\r]/.test(t) ? '"'+t.replace(/"/g,'""')+'"' : t; };
     const num=v=>v===undefined||v===null||v==='' ? '' : String(v).replace('.',',');
-    const heads=dynamicMode ? itemColumns.map(({item})=>item.name) : itemColumns.map(({legacy})=>legacy.name);
-    const lines=[['NIS','NAMA',...heads].map(q).join(';')];
-    studentsInActiveSubject().forEach(st=>{
-      const vals=dynamicMode ? itemColumns.map(({item})=>num(dynamicItemScoreValue(st.id,item.id))) : itemColumns.map(({legacy})=>num(scoreValue(st.id,legacy.id)));
-      lines.push([q(st.nis),q(st.name),...vals].join(';'));
-    });
-    const safe=t=>String(t||'').replace(/[^A-Za-z0-9-]+/g,'_');
-    const blob=new Blob(['\uFEFF'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});
-    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
-    a.download=`Template-Nilai-${safe(className(state.activeClassId))}-${safe(subjectName(state.activeSubjectId))}-${safe(state.semester)}.csv`;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
-    toast('Template diunduh. Isi nilai di Excel, simpan sebagai CSV, lalu klik Import CSV Nilai.','ok');
+    const cols=tplCols();
+    const lines=[['NIS','NAMA',...cols.map(c=>c.name)].map(q).join(';')];
+    studentsInActiveSubject().forEach(st=>lines.push([q(st.nis),q(st.name),...cols.map(c=>num(c.value(st)))].join(';')));
+    downloadBlob(new Blob(['﻿'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}), tplBase()+'.csv');
+    toast('Template CSV diunduh. Isi nilai, simpan sebagai CSV, lalu klik Import Nilai.','ok');
+  });
+
+  // Excel: kolom NO/NIS/NAMA terkunci, kotak putih per kolom nilai dengan validasi 0–100,
+  // judul beku saat digulir, lembar Petunjuk, dan penanda tersembunyi (kelas, mapel, semester, kolom).
+  document.getElementById('tpl-xlsx')?.addEventListener('click', async ev=>{
+    const btn=ev.currentTarget; btn.disabled=true; const label=btn.textContent; btn.textContent='Menyiapkan…';
+    try{
+      const ExcelJS=await loadExcelJsLib();
+      const cols=tplCols(), list=studentsInActiveSubject(), last=3+cols.length;
+      const wb=new ExcelJS.Workbook(); wb.creator='NilaiKu SMP'; wb.created=new Date();
+      const ws=wb.addWorksheet('Nilai',{views:[{state:'frozen', xSplit:3, ySplit:4, showGridLines:false}], properties:{defaultRowHeight:20}});
+      ws.columns=[{width:5},{width:13},{width:36},...cols.map(c=>({width:Math.max(11, Math.min(24, String(c.name).length+4))}))];
+      const DARK='FF15294B', HEAD='FFDCE7F3', GROUP='FFE8EEF6', LOCK='FFF2F2F2', BORDER={style:'thin', color:{argb:'FFB7C3D3'}};
+      const box={top:BORDER,left:BORDER,bottom:BORDER,right:BORDER};
+      ws.mergeCells(1,1,1,last);
+      Object.assign(ws.getCell(1,1),{value:`NILAI ${subjectName(state.activeSubjectId).toUpperCase()} · KELAS ${className(state.activeClassId)} · ${yearNameNow()} SEMESTER ${state.semester.toUpperCase()}`});
+      ws.getCell(1,1).font={bold:true, size:13, color:{argb:'FFFFFFFF'}}; ws.getCell(1,1).fill={type:'pattern', pattern:'solid', fgColor:{argb:DARK}};
+      ws.getCell(1,1).alignment={vertical:'middle', horizontal:'left', indent:1}; ws.getRow(1).height=28;
+      ws.mergeCells(2,1,2,last);
+      ws.getCell(2,1).value='Isi nilai 0–100 pada kotak PUTIH (desimal pakai koma, mis. 85,5). Kotak kosong = belum dinilai. Kolom NO, NIS, dan NAMA terkunci. Setelah selesai: simpan file ini, lalu di NilaiKu klik Input Nilai → Import Nilai (Excel/CSV).';
+      ws.getCell(2,1).font={italic:true, size:10, color:{argb:'FF44506A'}}; ws.getCell(2,1).alignment={wrapText:true, vertical:'middle', indent:1}; ws.getRow(2).height=34;
+      // baris 3: kelompok komponen
+      ws.mergeCells(3,1,3,3); ws.getCell(3,1).value='DATA SISWA';
+      let start=0;
+      for(let j=1;j<=cols.length;j++){
+        if(j===cols.length || cols[j].group!==cols[start].group){
+          if(j-1>start) ws.mergeCells(3,4+start,3,4+j-1);
+          ws.getCell(3,4+start).value=cols[start].group;
+          start=j;
+        }
+      }
+      for(let c=1;c<=last;c++){ const cell=ws.getCell(3,c); cell.font={bold:true, size:10, color:{argb:'FF15294B'}}; cell.fill={type:'pattern', pattern:'solid', fgColor:{argb:GROUP}}; cell.alignment={horizontal:'center', vertical:'middle', wrapText:true}; cell.border=box; }
+      ws.getRow(3).height=22;
+      // baris 4: judul kolom
+      ['NO','NIS','NAMA SISWA',...cols.map(c=>c.name)].forEach((h,i)=>{ const cell=ws.getCell(4,i+1); cell.value=h; cell.font={bold:true, size:11, color:{argb:'FF15294B'}}; cell.fill={type:'pattern', pattern:'solid', fgColor:{argb:HEAD}}; cell.alignment={horizontal:'center', vertical:'middle', wrapText:true}; cell.border=box; });
+      ws.getRow(4).height=32;
+      // baris siswa
+      list.forEach((st,i)=>{
+        const r=5+i, row=ws.getRow(r);
+        [i+1, String(st.nis||''), st.name].forEach((v,k)=>{ const cell=row.getCell(k+1); cell.value=v; cell.fill={type:'pattern', pattern:'solid', fgColor:{argb:LOCK}}; cell.border=box; cell.alignment={vertical:'middle', horizontal:k===2?'left':'center'}; if(k===1) cell.numFmt='@'; });
+        cols.forEach((c,j)=>{
+          const cell=row.getCell(4+j), v=c.value(st);
+          cell.value=(v===undefined||v===null||v==='')?null:Number(v);
+          cell.protection={locked:false};
+          cell.border=box; cell.alignment={horizontal:'center', vertical:'middle'};
+          cell.dataValidation={type:'decimal', operator:'between', allowBlank:true, formulae:[0,100], showErrorMessage:true, errorStyle:'stop', errorTitle:'Nilai tidak valid', error:'Isi angka 0 sampai 100. Desimal pakai koma, misalnya 85,5.', showInputMessage:false};
+        });
+        row.height=20;
+      });
+      await ws.protect('', {selectLockedCells:true, selectUnlockedCells:true, formatColumns:true, formatRows:true});
+      // lembar petunjuk
+      const help=wb.addWorksheet('Petunjuk',{views:[{showGridLines:false}]}); help.getColumn(1).width=100;
+      ['PETUNJUK PENGISIAN TEMPLATE NILAI','',
+       `Kelas ${className(state.activeClassId)} · ${subjectName(state.activeSubjectId)} · ${yearNameNow()} Semester ${state.semester}`,'',
+       '1. Buka lembar "Nilai". Setiap baris satu siswa, setiap kolom putih satu penilaian.',
+       '2. Ketik nilai 0–100 pada kotak putih. Desimal memakai koma, misalnya 85,5.',
+       '3. Nilai di luar 0–100 ditolak otomatis oleh Excel.',
+       '4. Kotak yang dibiarkan kosong berarti belum dinilai (tidak menghapus nilai yang sudah ada di aplikasi).',
+       '5. Jangan mengubah kolom NO, NIS, NAMA, dan judul kolom (terkunci).',
+       '6. Simpan file (Ctrl+S). Tetap simpan dalam format Excel (.xlsx).',
+       '7. Di NilaiKu: buka Input Nilai, pilih kelas & mapel yang SAMA, klik "Import Nilai (Excel/CSV)", pilih file ini.',
+       '8. Periksa ringkasan hasil impor yang muncul di layar.',
+       '','Template ini hanya untuk kelas & mapel di atas. Untuk kelas lain, unduh template dari kelas tersebut.']
+        .forEach((t,i)=>{ const cell=help.getCell(i+1,1); cell.value=t; cell.alignment={wrapText:true, vertical:'top'}; cell.font=i===0?{bold:true, size:14, color:{argb:'FF15294B'}}:(i===2?{bold:true, size:11}:{size:11}); });
+      // penanda tersembunyi: memastikan file kembali ke kelas–mapel yang benar, kolom dipetakan per id item
+      const meta=wb.addWorksheet('_nilaiku'); meta.state='veryHidden';
+      meta.getCell(1,1).value=JSON.stringify({app:'NilaiKu', v:1, year:state.activeAcademicYearId, semester:state.semester, class_id:state.activeClassId, subject_id:state.activeSubjectId, firstRow:5, firstCol:4, cols:cols.map(c=>c.key)});
+      const buf=await wb.xlsx.writeBuffer();
+      downloadBlob(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), tplBase()+'.xlsx');
+      toast('Template Excel diunduh. Isi nilai pada kotak putih, simpan, lalu klik Import Nilai.','ok');
+    }catch(err){ toast('Gagal membuat template Excel: '+errMsg(err)+' — gunakan tombol CSV.','err'); }
+    finally{ btn.disabled=false; btn.textContent=label; }
   });
 
   if(editable && document.getElementById('import-nilai')){
-    document.getElementById('import-nilai').addEventListener('change', e=>{
-      const file=e.target.files[0]; if(!file) return;
-      const reader=new FileReader();
-      reader.onload=async ev=>{
-        if(!canEditScores()){ toast('Periode nilai sedang terkunci. Impor dibatalkan.','err'); e.target.value=''; return; }
-        e.target.value='';
-        // v1.69: NIS hanya dicocokkan dengan siswa kelas–mapel yang sedang dibuka (dulu seluruh sekolah);
-        // CSV dari Excel berpemisah ";" dan desimal koma dikenali; nilai di luar 0–100 dilewati, bukan dipotong;
-        // baris yang gagal dicatat dan proses berlanjut.
-        const text=String(ev.target.result).replace(/^﻿/,'');
-        const lines=text.split(/\r?\n/).filter(l=>l.trim());
-        if(lines.length<2){ toast('CSV tidak memiliki data siswa.','err'); return; }
-        const delim=(lines[0].split(';').length>lines[0].split(',').length)?';':',';
-        const splitCsv=line=>{ const out=[]; let cur='', q=false;
-          for(let k=0;k<line.length;k++){ const ch=line[k];
-            if(q){ if(ch==='"'){ if(line[k+1]==='"'){ cur+='"'; k++; } else q=false; } else cur+=ch; }
-            else if(ch==='"') q=true; else if(ch===delim){ out.push(cur.trim()); cur=''; } else cur+=ch; }
-          out.push(cur.trim()); return out; };
-        const header=splitCsv(lines[0]).map(h=>h.toUpperCase());
-        const nisIndex=header.indexOf('NIS');
-        if(nisIndex<0){ toast('Kolom NIS tidak ditemukan di baris judul CSV.','err'); return; }
-        const cols=dynamicMode
-          ? itemColumns.map(({item})=>({idx:header.indexOf(String(item.name).toUpperCase()), name:item.name, match:{grade_component_item_id:item.id}, extra:{grade_component_item_id:item.id, component_id:null}}))
-          : state.components.map(c=>({idx:header.indexOf(String(c.name).toUpperCase()), name:c.name, match:{component_id:c.id}, extra:{component_id:c.id}}));
-        const usable=cols.filter(c=>c.idx>-1);
-        if(!usable.length){ toast('Tidak ada judul kolom CSV yang sama dengan nama kolom nilai (mis. '+cols.slice(0,3).map(c=>c.name).join(', ')+').','err'); return; }
-        const byNis=new Map(studentsInActiveSubject().map(s=>[String(s.nis).trim(), s]));
-        const byNisNum=new Map(studentsInActiveSubject().map(s=>[String(s.nis).trim().replace(/^0+/,''), s])); // Excel membuang angka 0 di depan
-        const rows=[], problems=[];
-        lines.slice(1).forEach((line,li)=>{
-          const cells=splitCsv(line), nis=String(cells[nisIndex]||'').trim(), ln=li+2;
-          if(!nis) return;
-          const stu=byNis.get(nis)||byNisNum.get(nis.replace(/^0+/,''));
-          if(!stu){ problems.push(`Baris ${ln}: NIS ${nis} bukan siswa ${className(state.activeClassId)} · ${subjectName(state.activeSubjectId)} — dilewati.`); return; }
-          usable.forEach(c=>{
-            const raw=String(cells[c.idx]??'').trim();
-            if(raw==='') return;
-            const n=Number(delim===';'?raw.replace(',','.'):raw);
-            if(isNaN(n) || n<0 || n>100){ problems.push(`Baris ${ln} (${stu.name}), ${c.name}: "${raw}" bukan nilai 0–100 — dilewati.`); return; }
-            rows.push({c, stu, value:n, ln});
-          });
-        });
-        const report=(saved)=>openModal(`<h3>Impor Nilai CSV</h3>
-          <div class="${problems.length||!saved?'flow-note':'success-note'}"><strong>${saved}</strong> nilai tersimpan${problems.length?`, <strong>${problems.length}</strong> catatan di bawah`:''}.</div>
-          ${problems.length?`<ul style="max-height:260px;overflow:auto;margin-top:8px;">${problems.slice(0,200).map(x=>`<li>${escapeHtml(x)}</li>`).join('')}${problems.length>200?`<li>… dan ${problems.length-200} lagi</li>`:''}</ul>`:''}
-          <div class="modal-foot"><button class="btn btn-primary" id="csv-ok">Tutup</button></div>`, box=>box.querySelector('#csv-ok').addEventListener('click',closeModal));
-        if(!rows.length){ report(0); return; }
-        // Pola cari lalu update/insert per nilai, sehingga tidak bergantung pada inferensi ON CONFLICT PostgREST.
-        const base={academic_year_id:state.activeAcademicYearId, semester:state.semester, class_id:state.activeClassId, subject_id:state.activeSubjectId};
-        let saved=0;
-        for(const r of rows){
-          if(saved%25===0) toast(`Mengimpor nilai… ${saved} / ${rows.length}`);
-          const found=await sb.from('scores').select('id').match({...base, student_id:r.stu.id, ...r.c.match}).maybeSingle();
-          let err=found.error;
-          if(!err){
-            const res=found.data
-              ? await sb.from('scores').update({value:r.value, component_id:r.c.extra.component_id}).eq('id',found.data.id)
-              : await sb.from('scores').insert({...base, student_id:r.stu.id, ...r.c.extra, value:r.value});
-            err=res.error;
-          }
-          if(err) problems.push(`Baris ${r.ln} (${r.stu.name}), ${r.c.name}: gagal disimpan — ${errMsg(err)}`); else saved++;
+    document.getElementById('import-nilai').addEventListener('change', async e=>{
+      const file=e.target.files[0]; e.target.value=''; if(!file) return;
+      if(!canEditScores()){ toast('Periode nilai sedang terkunci. Impor dibatalkan.','err'); return; }
+      const problems=[];
+      const report=(saved, same)=>openModal(`<h3>Impor Nilai</h3>
+        <div class="${problems.length||!(saved+same)?'flow-note':'success-note'}"><strong>${saved}</strong> nilai tersimpan${same?`, <strong>${same}</strong> sama dengan sebelumnya`:''}${problems.length?`, <strong>${problems.length}</strong> catatan di bawah`:''}.</div>
+        ${problems.length?`<ul style="max-height:260px;overflow:auto;margin-top:8px;">${problems.slice(0,200).map(x=>`<li>${escapeHtml(x)}</li>`).join('')}${problems.length>200?`<li>… dan ${problems.length-200} lagi</li>`:''}</ul>`:''}
+        <div class="modal-foot"><button class="btn btn-primary" id="csv-ok">Tutup</button></div>`, box=>box.querySelector('#csv-ok').addEventListener('click',closeModal));
+      // 1. Baca file menjadi tabel (baris × kolom). Nomor baris = nomor baris di Excel.
+      let table=[], meta=null, isXlsx=/\.xlsx$/i.test(file.name);
+      try{
+        if(isXlsx){
+          const XLSX=await loadXlsxLib();
+          const wbk=XLSX.read(await file.arrayBuffer(), {type:'array'});
+          const sheetName=wbk.SheetNames.find(n=>n.trim().toLowerCase()==='nilai') || wbk.SheetNames.find(n=>!/petunjuk|^_/i.test(n)) || wbk.SheetNames[0];
+          table=XLSX.utils.sheet_to_json(wbk.Sheets[sheetName], {header:1, raw:true, defval:'', blankrows:true});
+          const ms=wbk.Sheets['_nilaiku']; if(ms && ms.A1){ try{ meta=JSON.parse(ms.A1.v); }catch(_){ meta=null; } }
+        } else {
+          table=parseCsvText(await file.text());
         }
-        await loadContextDataQuiet(); draw();
-        report(saved);
-      };
-      reader.readAsText(file);
+      }catch(err){ toast('Gagal membaca file: '+errMsg(err),'err'); return; }
+      // 2. Template milik kelas–mapel lain? Tolak sebelum menyimpan apa pun.
+      if(meta && meta.app==='NilaiKu' && (meta.class_id!==state.activeClassId || meta.subject_id!==state.activeSubjectId || meta.year!==state.activeAcademicYearId || meta.semester!==state.semester)){
+        const yn=(state.academicYears.find(y=>y.id===meta.year)||{}).name||'';
+        openModal(`<h3>Template untuk kelas lain</h3><div class="flow-note">File ini adalah template <strong>${escapeHtml(className(meta.class_id))} · ${escapeHtml(subjectName(meta.subject_id))}</strong> (${escapeHtml(yn)} Semester ${escapeHtml(meta.semester||'')}), sedangkan yang sedang dibuka <strong>${escapeHtml(className(state.activeClassId))} · ${escapeHtml(subjectName(state.activeSubjectId))}</strong> (${escapeHtml(yearNameNow())} Semester ${escapeHtml(state.semester)}).<br><br>Pilih kelas, mapel, dan semester yang sesuai di bilah atas, lalu impor lagi. Tidak ada nilai yang disimpan.</div><div class="modal-foot"><button class="btn btn-primary" id="csv-ok">Tutup</button></div>`, box=>box.querySelector('#csv-ok').addEventListener('click',closeModal));
+        return;
+      }
+      // 3. Baris judul = baris yang memuat "NIS".
+      const hi=table.findIndex(r=>(r||[]).some(c=>String(c??'').trim().toUpperCase()==='NIS'));
+      if(hi<0){ toast('Kolom NIS tidak ditemukan. Gunakan Template Excel atau CSV dari tombol ⬇.','err'); return; }
+      const header=table[hi].map(h=>String(h??'').trim().toUpperCase());
+      const nisIndex=header.indexOf('NIS');
+      const all=tplCols();
+      let usable;
+      if(meta && meta.app==='NilaiKu' && Array.isArray(meta.cols)){
+        // Template Excel NilaiKu: kolom dipetakan menurut id item (aman walau nama kolom kembar atau diubah).
+        usable=meta.cols.map((key,j)=>{ const c=all.find(x=>x.key===key); if(!c){ problems.push(`Kolom ke-${j+1} pada template sudah tidak ada di Komponen Penilaian — dilewati.`); return null; } return {...c, idx:(meta.firstCol||4)-1+j}; }).filter(Boolean);
+      } else {
+        usable=all.map(c=>({...c, idx:header.indexOf(String(c.name).trim().toUpperCase())})).filter(c=>c.idx>-1);
+      }
+      if(!usable.length){ toast('Tidak ada judul kolom yang sama dengan nama kolom nilai (mis. '+all.slice(0,3).map(c=>c.name).join(', ')+'). Unduh template terbaru.','err'); return; }
+      // 4. Cocokkan siswa: hanya siswa kelas–mapel ini; NIS yang kehilangan angka 0 di depan tetap dikenali.
+      const list=studentsInActiveSubject();
+      const byNis=new Map(list.map(st=>[String(st.nis).trim(), st]));
+      const byNisNum=new Map(list.map(st=>[String(st.nis).trim().replace(/^0+/,''), st]));
+      const rows=[]; let same=0;
+      table.forEach((r,ri)=>{
+        if(ri<=hi || !r) return;
+        const ln=ri+1;
+        const nis=String(r[nisIndex]??'').trim().replace(/\.0+$/,'');
+        if(!nis) return;
+        const stu=byNis.get(nis)||byNisNum.get(nis.replace(/^0+/,''));
+        if(!stu){ problems.push(`Baris ${ln}: NIS ${nis} bukan siswa ${className(state.activeClassId)} · ${subjectName(state.activeSubjectId)} — dilewati.`); return; }
+        usable.forEach(c=>{
+          const cell=r[c.idx];
+          if(cell===undefined || cell===null || String(cell).trim()==='') return;
+          const raw=String(cell).trim();
+          const n=typeof cell==='number' ? cell : Number(raw.replace(/\s/g,'').replace(',','.'));
+          if(isNaN(n) || n<0 || n>100){ problems.push(`Baris ${ln} (${stu.name}), ${c.name}: "${raw}" bukan nilai 0–100 — dilewati.`); return; }
+          const cur=c.value(stu);
+          if(cur!==undefined && cur!==null && cur!=='' && Number(cur)===n){ same++; return; } // tidak berubah: tidak perlu disimpan ulang
+          rows.push({c, stu, value:n, ln});
+        });
+      });
+      if(!rows.length){ report(0, same); return; }
+      // 5. Simpan: cari lalu update/insert per nilai (tidak bergantung pada inferensi ON CONFLICT PostgREST).
+      const base={academic_year_id:state.activeAcademicYearId, semester:state.semester, class_id:state.activeClassId, subject_id:state.activeSubjectId};
+      let saved=0;
+      for(const r of rows){
+        if(saved%25===0) toast(`Mengimpor nilai… ${saved} / ${rows.length}`);
+        const found=await sb.from('scores').select('id').match({...base, student_id:r.stu.id, ...r.c.match}).maybeSingle();
+        let err=found.error;
+        if(!err){
+          const res=found.data
+            ? await sb.from('scores').update({value:r.value, component_id:r.c.extra.component_id}).eq('id',found.data.id)
+            : await sb.from('scores').insert({...base, student_id:r.stu.id, ...r.c.extra, value:r.value});
+          err=res.error;
+        }
+        if(err) problems.push(`Baris ${r.ln} (${r.stu.name}), ${r.c.name}: gagal disimpan — ${errMsg(err)}`); else saved++;
+      }
+      await loadContextDataQuiet(); draw();
+      report(saved, same);
     });
   }
   draw();
@@ -6044,13 +6149,15 @@ async function fetchRaporFull(studentId, classId, yearId, semester){
   };
 }
 
-// v1.73: nama penanda tangan Orang Tua di rapor, dari identitas siswa.
-// Nama wali murid bila diisi; selain itu nama ayah, lalu nama ibu. Isian "-" dianggap kosong.
+// Nama penanda tangan Orang Tua di rapor, dari identitas siswa (v1.74: urutan ayah → ibu → wali).
+// Nama wali hanya dipakai bila nama ayah dan ibu kosong. Isian "-" dianggap kosong.
 function parentSigner(id){
   const ok=v=>{ const t=String(v||'').trim(); return t && t!=='-' ? t : ''; };
   id=id||{};
+  const parent=ok(id.father_name)||ok(id.mother_name);
+  if(parent) return {label:'Orang Tua Murid', name:parent};
   if(ok(id.guardian_name)) return {label:'Wali Murid', name:ok(id.guardian_name)};
-  return {label:'Orang Tua Murid', name:ok(id.father_name)||ok(id.mother_name)};
+  return {label:'Orang Tua Murid', name:''};
 }
 function formatIndonesianDate(dt){
   const months=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
@@ -7178,7 +7285,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.73</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.74</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
