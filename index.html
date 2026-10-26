@@ -3169,7 +3169,9 @@ function renderInput(){
       const cols=tplCols(), list=studentsInActiveSubject(), last=3+cols.length;
       const wb=new ExcelJS.Workbook(); wb.creator='NilaiKu SMP'; wb.created=new Date();
       const ws=wb.addWorksheet('Nilai',{views:[{state:'frozen', xSplit:3, ySplit:4, showGridLines:false}], properties:{defaultRowHeight:20}});
-      ws.columns=[{width:5},{width:13},{width:36},...cols.map(c=>({width:Math.max(11, Math.min(24, String(c.name).length+4))}))];
+      // Lebar kolom: cukup untuk nama item; komponen yang hanya satu kolom (mis. STS, SAS) dilebarkan agar judulnya utuh.
+      const groupSize=g=>cols.filter(x=>x.group===g).length;
+      ws.columns=[{width:5},{width:13},{width:36},...cols.map(c=>({width:Math.max(11, Math.min(24, String(c.name).length+4), groupSize(c.group)===1 ? Math.min(30, Math.ceil(String(c.group).length*0.62)+4) : 0)}))];
       const DARK='FF15294B', HEAD='FFDCE7F3', GROUP='FFE8EEF6', LOCK='FFF2F2F2', BORDER={style:'thin', color:{argb:'FFB7C3D3'}};
       const box={top:BORDER,left:BORDER,bottom:BORDER,right:BORDER};
       ws.mergeCells(1,1,1,last);
@@ -3190,7 +3192,7 @@ function renderInput(){
         }
       }
       for(let c=1;c<=last;c++){ const cell=ws.getCell(3,c); cell.font={bold:true, size:10, color:{argb:'FF15294B'}}; cell.fill={type:'pattern', pattern:'solid', fgColor:{argb:GROUP}}; cell.alignment={horizontal:'center', vertical:'middle', wrapText:true}; cell.border=box; }
-      ws.getRow(3).height=22;
+      ws.getRow(3).height=34;
       // baris 4: judul kolom
       ['NO','NIS','NAMA SISWA',...cols.map(c=>c.name)].forEach((h,i)=>{ const cell=ws.getCell(4,i+1); cell.value=h; cell.font={bold:true, size:11, color:{argb:'FF15294B'}}; cell.fill={type:'pattern', pattern:'solid', fgColor:{argb:HEAD}}; cell.alignment={horizontal:'center', vertical:'middle', wrapText:true}; cell.border=box; });
       ws.getRow(4).height=32;
@@ -7285,7 +7287,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.74</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.75</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
