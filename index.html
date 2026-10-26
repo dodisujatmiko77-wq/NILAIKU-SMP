@@ -3105,6 +3105,7 @@ function renderInput(){
       <div class="toolbar">
         <h2 style="margin:0;">Input Nilai</h2>
         <div style="display:flex; gap:8px;">
+          ${state.gradePeriod&&itemColumns.length?`<button type="button" class="btn btn-outline btn-sm" id="tpl-nilai" title="Unduh file CSV berisi NIS, nama siswa, dan semua kolom nilai kelas ini untuk diisi di Excel">⬇ Template CSV</button>`:''}
           ${editable?`<label class="btn btn-outline btn-sm" style="cursor:pointer;">Import CSV Nilai<input type="file" id="import-nilai" accept=".csv" style="display:none;"></label>`:'<span class="badge badge-blue">Tampilan Guru — hanya lihat</span>'}
         </div>
       </div>
@@ -3122,6 +3123,25 @@ function renderInput(){
       </table></div>
     </div>`;
   bindCtxBar(renderInput);
+
+  // v1.73: template impor = NIS, NAMA, lalu satu kolom per item nilai (judul persis nama kolom di layar).
+  // Pemisah ";" dan desimal koma agar langsung rapi di Excel berbahasa Indonesia; nilai yang sudah ada ikut terisi.
+  document.getElementById('tpl-nilai')?.addEventListener('click', ()=>{
+    const q=v=>{ const t=String(v??''); return /[;"\n\r]/.test(t) ? '"'+t.replace(/"/g,'""')+'"' : t; };
+    const num=v=>v===undefined||v===null||v==='' ? '' : String(v).replace('.',',');
+    const heads=dynamicMode ? itemColumns.map(({item})=>item.name) : itemColumns.map(({legacy})=>legacy.name);
+    const lines=[['NIS','NAMA',...heads].map(q).join(';')];
+    studentsInActiveSubject().forEach(st=>{
+      const vals=dynamicMode ? itemColumns.map(({item})=>num(dynamicItemScoreValue(st.id,item.id))) : itemColumns.map(({legacy})=>num(scoreValue(st.id,legacy.id)));
+      lines.push([q(st.nis),q(st.name),...vals].join(';'));
+    });
+    const safe=t=>String(t||'').replace(/[^A-Za-z0-9-]+/g,'_');
+    const blob=new Blob(['\uFEFF'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+    a.download=`Template-Nilai-${safe(className(state.activeClassId))}-${safe(subjectName(state.activeSubjectId))}-${safe(state.semester)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+    toast('Template diunduh. Isi nilai di Excel, simpan sebagai CSV, lalu klik Import CSV Nilai.','ok');
+  });
 
   if(editable && document.getElementById('import-nilai')){
     document.getElementById('import-nilai').addEventListener('change', e=>{
@@ -3151,11 +3171,12 @@ function renderInput(){
         const usable=cols.filter(c=>c.idx>-1);
         if(!usable.length){ toast('Tidak ada judul kolom CSV yang sama dengan nama kolom nilai (mis. '+cols.slice(0,3).map(c=>c.name).join(', ')+').','err'); return; }
         const byNis=new Map(studentsInActiveSubject().map(s=>[String(s.nis).trim(), s]));
+        const byNisNum=new Map(studentsInActiveSubject().map(s=>[String(s.nis).trim().replace(/^0+/,''), s])); // Excel membuang angka 0 di depan
         const rows=[], problems=[];
         lines.slice(1).forEach((line,li)=>{
           const cells=splitCsv(line), nis=String(cells[nisIndex]||'').trim(), ln=li+2;
           if(!nis) return;
-          const stu=byNis.get(nis);
+          const stu=byNis.get(nis)||byNisNum.get(nis.replace(/^0+/,''));
           if(!stu){ problems.push(`Baris ${ln}: NIS ${nis} bukan siswa ${className(state.activeClassId)} · ${subjectName(state.activeSubjectId)} — dilewati.`); return; }
           usable.forEach(c=>{
             const raw=String(cells[c.idx]??'').trim();
@@ -5999,10 +6020,11 @@ async function fetchRaporFull(studentId, classId, yearId, semester){
 
   const sp=schoolProfileRes.data||{};
   const homeroomRows=homeroomRes.data||[];
-  let waliName='-';
+  let waliName='-', waliNip='';
   if(homeroomRows.length){
-    const {data:waliProfile}=await sb.from('profiles').select('name,email').eq('id', homeroomRows[0].teacher_id).maybeSingle();
+    const {data:waliProfile}=await sb.from('profiles').select('name,email,nip').eq('id', homeroomRows[0].teacher_id).maybeSingle();
     waliName = waliProfile? (waliProfile.name||waliProfile.email) : '-';
+    waliNip = waliProfile && waliProfile.nip ? String(waliProfile.nip).trim() : '';
   }
   return {
     student, kelas, tahun, semester, sp,
@@ -6013,7 +6035,7 @@ async function fetchRaporFull(studentId, classId, yearId, semester){
     kokurikuler: kokurikulerRes.data,
     kokurikulerText: kokurikulerParagraph(kokurikulerRes.data, themesFor(themesRes && themesRes.data, classId)),
     promotion: promotionRes.data,
-    waliName,
+    waliName, waliNip,
     status: statusRes.data? statusRes.data.status : 'DRAFT',
     issueDate: issueRes && issueRes.data ? issueRes.data.issue_date : null,
     identityDate: issueRes && issueRes.data ? issueRes.data.identity_date : null,
@@ -6022,6 +6044,14 @@ async function fetchRaporFull(studentId, classId, yearId, semester){
   };
 }
 
+// v1.73: nama penanda tangan Orang Tua di rapor, dari identitas siswa.
+// Nama wali murid bila diisi; selain itu nama ayah, lalu nama ibu. Isian "-" dianggap kosong.
+function parentSigner(id){
+  const ok=v=>{ const t=String(v||'').trim(); return t && t!=='-' ? t : ''; };
+  id=id||{};
+  if(ok(id.guardian_name)) return {label:'Wali Murid', name:ok(id.guardian_name)};
+  return {label:'Orang Tua Murid', name:ok(id.father_name)||ok(id.mother_name)};
+}
 function formatIndonesianDate(dt){
   const months=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
   return `${dt.getDate()} ${months[dt.getMonth()]} ${dt.getFullYear()}`;
@@ -6120,9 +6150,9 @@ function raporDocumentHtml(d){
         <div style="text-align:right; margin-top:8mm; font-size:11pt;">${escapeHtml(sp.report_place||'......................')}, ${d.issueDate?formatIsoDate(d.issueDate):'........................'}</div>
         <div class="rp-sign">
           <div>
-            <div>Orang Tua Murid,</div>
+            <div>${parentSigner(d.identity).label},</div>
             <div style="height:16mm;"></div>
-            <div>...............................</div>
+            <div>${parentSigner(d.identity).name?`<strong style="text-decoration:underline;">${escapeHtml(parentSigner(d.identity).name)}</strong>`:'...............................'}</div>
           </div>
           <div>
             <div>Kepala Sekolah,</div>
@@ -6132,7 +6162,7 @@ function raporDocumentHtml(d){
           <div>
             <div>Wali Kelas,</div>
             <div style="height:16mm;"></div>
-            <div><strong style="text-decoration:underline;">${escapeHtml(waliName)}</strong></div>
+            <div><strong style="text-decoration:underline;">${escapeHtml(waliName)}</strong>${d.waliNip&&d.waliNip!=='-'?('<br>NIP. '+escapeHtml(d.waliNip)):''}</div>
           </div>
         </div>
         </div>
@@ -6216,7 +6246,7 @@ function raporMutasiKeluarHtml(d){
   const st=d.student||{}, sp=d.sp||{};
   const sig=`<div>......................., ......................</div><div>Kepala Sekolah,</div><div style="height:14mm;"></div>
     <div><strong style="text-decoration:underline;">${escapeHtml(sp.principal_name||'...............................')}</strong></div>${sp.principal_nip?`<div>NIP. ${escapeHtml(sp.principal_nip)}</div>`:'<div>NIP. ...............................</div>'}
-    <div style="margin-top:4mm;">Orang Tua/Wali,</div><div style="height:12mm;"></div><div>...............................</div>`;
+    <div style="margin-top:4mm;">Orang Tua/Wali,</div><div style="height:12mm;"></div><div>${parentSigner(d.identity).name?`<strong style="text-decoration:underline;">${escapeHtml(parentSigner(d.identity).name)}</strong>`:'...............................'}</div>`;
   const rows=[1,2,3].map(()=>`<tr style="height:66mm;"><td></td><td></td><td></td><td class="sig">${sig}</td></tr>`).join('');
   return `<div class="mt-title">KETERANGAN PINDAH SEKOLAH</div>
     <div class="mt-sub">(Keluar)</div>
@@ -7148,7 +7178,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.72</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.73</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
