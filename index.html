@@ -4594,11 +4594,52 @@ function renderWaliKelas(){
         <td>${escapeHtml(a.semester)}</td>
         <td>${escapeHtml(kls?kls.name:'-')}</td>
         <td>${escapeHtml(guru?(guru.name||guru.email):'-')}</td>
-        <td><button class="btn btn-danger btn-sm" data-hr-del="${a.id}">Hapus</button></td>
+        <td><div class="row-actions"><button class="btn btn-outline btn-sm" data-hr-edit="${a.id}">Ubah</button><button class="btn btn-danger btn-sm" data-hr-del="${a.id}">Hapus</button></div></td>
       </tr>`;
     }).join('');
     const tableEl=document.getElementById('hr-table');
-    if(tableEl) tableEl.innerHTML=`<table><thead><tr><th>Tahun Pelajaran</th><th>Semester</th><th>Kelas</th><th>Wali Kelas</th><th></th></tr></thead><tbody>${rows||'<tr><td colspan="5" class="empty-state">Belum ada penugasan wali kelas.</td></tr>'}</tbody></table>`;
+    if(tableEl) tableEl.innerHTML=`<table><thead><tr><th>Tahun Pelajaran</th><th>Semester</th><th>Kelas</th><th>Wali Kelas</th><th>Aksi</th></tr></thead><tbody>${rows||'<tr><td colspan="5" class="empty-state">Belum ada penugasan wali kelas.</td></tr>'}</tbody></table>`;
+    // v1.77: ubah penugasan wali kelas (tahun, semester, kelas, guru).
+    const list=assignments||[], gurus=guruList||[];
+    document.querySelectorAll('[data-hr-edit]').forEach(btn=>btn.addEventListener('click', ()=>{
+      const a=list.find(x=>x.id===btn.dataset.hrEdit); if(!a) return;
+      const opt=(arr,cur,label)=>arr.map(o=>`<option value="${o.id}" ${o.id===cur?'selected':''}>${escapeHtml(label(o))}</option>`).join('');
+      openModal(`
+        <h3>Ubah Penugasan Wali Kelas</h3>
+        <div class="field"><label>Tahun Pelajaran</label><select id="he-year">${opt(state.academicYears, a.academic_year_id, y=>y.name||y.label||'-')}</select></div>
+        <div class="field"><label>Semester</label><select id="he-semester"><option value="Ganjil" ${a.semester==='Ganjil'?'selected':''}>Ganjil</option><option value="Genap" ${a.semester==='Genap'?'selected':''}>Genap</option></select></div>
+        <div class="field"><label>Kelas</label><select id="he-class">${opt(activeOnly(state.allClasses, a.class_id), a.class_id, c=>c.name)}</select></div>
+        <div class="field"><label>Wali Kelas</label><select id="he-guru">${opt(gurus.some(g=>g.id===a.teacher_id)?gurus:[{id:a.teacher_id,name:'(pengguna tidak ditemukan)'},...gurus], a.teacher_id, g=>g.name||g.email||'-')}</select></div>
+        <div class="helptext">Data kelas (kehadiran, catatan, status rapor) tetap milik kelas tersebut; wali kelas baru langsung dapat melanjutkannya. Nama dan NIP wali kelas di rapor mengikuti penugasan ini.</div>
+        <div class="modal-foot"><button class="btn btn-outline" id="he-cancel">Batal</button><button class="btn btn-primary" id="he-save">Simpan Perubahan</button></div>
+      `, box=>{
+        box.querySelector('#he-cancel').addEventListener('click', closeModal);
+        box.querySelector('#he-save').addEventListener('click', async ev=>{
+          const v={academic_year_id:box.querySelector('#he-year').value, semester:box.querySelector('#he-semester').value==='Genap'?'Genap':'Ganjil', class_id:box.querySelector('#he-class').value, teacher_id:box.querySelector('#he-guru').value};
+          if(Object.values(v).some(x=>!x)){ toast('Tahun Pelajaran, Kelas, dan Guru wajib dipilih','err'); return; }
+          if(['academic_year_id','semester','class_id','teacher_id'].every(k=>v[k]===a[k])){ closeModal(); return; }
+          // Satu kelas hanya satu wali per tahun pelajaran + semester.
+          const clash=list.find(x=>x.id!==a.id && x.academic_year_id===v.academic_year_id && x.semester===v.semester && x.class_id===v.class_id);
+          if(clash){
+            const g=gurus.find(x=>x.id===clash.teacher_id);
+            toast(`Kelas ${(state.allClasses.find(c=>c.id===v.class_id)||{}).name||''} semester ${v.semester} sudah punya wali kelas (${g?(g.name||g.email):'-'}). Ubah atau hapus penugasan itu dulu.`,'err'); return;
+          }
+          ev.target.disabled=true;
+          try{
+            const {data,error}=await sb.from('homeroom_assignments').update(v).eq('id',a.id).select();
+            if(error){ toast(error.code==='23505'?'Kelas tersebut sudah punya wali kelas pada semester itu.':'Gagal mengubah: '+errMsg(error),'err'); return; }
+            if(!data || !data.length){
+              // Bila database tidak mengizinkan update pada tabel ini: buat yang baru dulu, lalu hapus yang lama.
+              const ins=await sb.from('homeroom_assignments').insert(v);
+              if(ins.error){ toast(ins.error.code==='23505'?'Kelas tersebut sudah punya wali kelas pada semester itu.':'Gagal mengubah: '+errMsg(ins.error),'err'); return; }
+              const del=await sb.from('homeroom_assignments').delete().eq('id',a.id);
+              if(del.error){ toast('Penugasan baru tersimpan, tetapi yang lama gagal dihapus: '+errMsg(del.error)+'. Hapus manual dari daftar.','err'); closeModal(); await loadAndRenderHomeroom(); return; }
+            }
+            closeModal(); toast('Penugasan wali kelas diperbarui','ok'); await loadAndRenderHomeroom();
+          } finally { ev.target.disabled=false; }
+        });
+      });
+    }));
     document.querySelectorAll('[data-hr-del]').forEach(btn=>btn.addEventListener('click', async ()=>{
       if(!confirm('Hapus penugasan wali kelas ini?')) return;
       const {error}=await sb.from('homeroom_assignments').delete().eq('id', btn.dataset.hrDel);
@@ -7323,7 +7364,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.76</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.77</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
