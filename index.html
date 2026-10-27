@@ -1709,7 +1709,7 @@ async function renderPenugasanGuru(){
     <td>${escapeHtml(a.semester||'-')}</td>
     <td>${escapeHtml(className(a.class_id))}</td>
     <td>${escapeHtml(subjectName(a.subject_id))}</td>
-    <td><button class="btn btn-danger btn-sm" data-asg-del="${a.id}">Hapus</button></td>
+    <td><div class="row-actions"><button class="btn btn-outline btn-sm" data-asg-edit="${a.id}">Ubah</button><button class="btn btn-danger btn-sm" data-asg-del="${a.id}">Hapus</button></div></td>
   </tr>`).join('');
   const yearOptions=state.academicYears.map(y=>`<option value="${y.id}" ${y.id===state.activeAcademicYearId?'selected':''}>${escapeHtml(y.name||y.label||'-')}</option>`).join('');
   el.innerHTML=`
@@ -1739,6 +1739,42 @@ async function renderPenugasanGuru(){
     toast('Assignment guru berhasil ditambahkan','ok');
     await renderPenugasanGuru();
   });
+  // v1.76: ubah assignment (guru, tahun, semester, kelas, mapel).
+  document.querySelectorAll('[data-asg-edit]').forEach(btn=>btn.addEventListener('click', ()=>{
+    const a=assignments.find(x=>x.id===btn.dataset.asgEdit); if(!a) return;
+    const opt=(list,cur,label)=>list.map(o=>`<option value="${o.id}" ${o.id===cur?'selected':''}>${escapeHtml(label(o))}</option>`).join('');
+    openModal(`
+      <h3>Ubah Assignment Guru</h3>
+      <div class="field"><label>Guru</label><select id="ae-guru">${opt(gurus.some(g=>g.id===a.teacher_id)?gurus:[{id:a.teacher_id,name:guruLabel(a.teacher_id)},...gurus], a.teacher_id, g=>g.name||g.email||'-')}</select></div>
+      <div class="field"><label>Tahun Pelajaran</label><select id="ae-year">${opt(state.academicYears, a.academic_year_id, y=>y.name||y.label||'-')}</select></div>
+      <div class="field"><label>Semester</label><select id="ae-semester"><option value="Ganjil" ${a.semester==='Ganjil'?'selected':''}>Ganjil</option><option value="Genap" ${a.semester==='Genap'?'selected':''}>Genap</option></select></div>
+      <div class="field"><label>Kelas</label><select id="ae-class">${opt(activeOnly(state.classes, a.class_id), a.class_id, c=>c.name)}</select></div>
+      <div class="field"><label>Mata Pelajaran</label><select id="ae-subject">${opt(activeOnly(state.subjects, a.subject_id), a.subject_id, x=>x.name)}</select></div>
+      <div class="helptext">Nilai yang sudah diinput tetap tersimpan pada kelas dan mapelnya; yang berubah hanya guru yang ditugaskan.</div>
+      <div class="modal-foot"><button class="btn btn-outline" id="ae-cancel">Batal</button><button class="btn btn-primary" id="ae-save">Simpan Perubahan</button></div>
+    `, box=>{
+      box.querySelector('#ae-cancel').addEventListener('click', closeModal);
+      box.querySelector('#ae-save').addEventListener('click', async ev=>{
+        const v={teacher_id:box.querySelector('#ae-guru').value, academic_year_id:box.querySelector('#ae-year').value, semester:box.querySelector('#ae-semester').value, class_id:box.querySelector('#ae-class').value, subject_id:box.querySelector('#ae-subject').value};
+        if(Object.values(v).some(x=>!x)){ toast('Semua kolom assignment wajib dipilih.','err'); return; }
+        if(['teacher_id','academic_year_id','semester','class_id','subject_id'].every(k=>v[k]===a[k])){ closeModal(); return; }
+        if(assignments.some(x=>x.id!==a.id && ['teacher_id','academic_year_id','semester','class_id','subject_id'].every(k=>x[k]===v[k]))){ toast('Assignment dengan guru, kelas, dan mapel tersebut sudah ada.','err'); return; }
+        ev.target.disabled=true;
+        try{
+          const {data,error}=await sb.from('teacher_assignments').update(v).eq('id',a.id).select();
+          if(error){ toast(error.code==='23505'?'Assignment tersebut sudah ada.':'Gagal mengubah assignment: '+errMsg(error),'err'); return; }
+          if(!data || !data.length){
+            // Bila database tidak mengizinkan update pada tabel ini: buat yang baru dulu, lalu hapus yang lama.
+            const ins=await sb.from('teacher_assignments').insert(v);
+            if(ins.error){ toast(ins.error.code==='23505'?'Assignment tersebut sudah ada.':'Gagal mengubah assignment: '+errMsg(ins.error),'err'); return; }
+            const del=await sb.from('teacher_assignments').delete().eq('id',a.id);
+            if(del.error){ toast('Assignment baru tersimpan, tetapi yang lama gagal dihapus: '+errMsg(del.error)+'. Hapus manual dari daftar.','err'); closeModal(); await renderPenugasanGuru(); return; }
+          }
+          closeModal(); toast('Assignment guru diperbarui','ok'); await renderPenugasanGuru();
+        } finally { ev.target.disabled=false; }
+      });
+    });
+  }));
   document.querySelectorAll('[data-asg-del]').forEach(btn=>btn.addEventListener('click', async ()=>{
     if(!confirm('Hapus assignment guru ini?')) return;
     const {error}=await sb.from('teacher_assignments').delete().eq('id',btn.dataset.asgDel);
@@ -7287,7 +7323,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.75</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.76</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
