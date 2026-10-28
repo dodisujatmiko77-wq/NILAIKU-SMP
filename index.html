@@ -2799,7 +2799,7 @@ function renderKomponen(){
     state.gradeComponents.forEach(gc=>{
       gradeComponentItems(gc.id).forEach(item=>{ allItems.push({...item, componentName:gc.name}); });
     });
-    const cpList=state.learningOutcomes.filter(c=>c.subject_id===state.activeSubjectId);
+    const cpList=state.learningOutcomes.filter(c=>c.subject_id===state.activeSubjectId && (cpForGrade(c, currentGradeLevel()) || state.learningObjectives.some(t=>t.learning_outcome_id===c.id && allItems.some(i=>i.learning_objective_id===t.id))));
     const tpOptionsFor=(selectedId)=>{
       let html='<option value="">— Tidak ditautkan —</option>';
       cpList.forEach(cp=>{
@@ -6675,6 +6675,20 @@ function initReportDatePanel(){
 const KOKURIKULER_COMPETENCIES=['Keimanan dan Ketakwaan terhadap Tuhan Yang Maha Esa','Kewargaan','Penalaran Kritis','Kreativitas','Kolaborasi','Kemandirian','Kesehatan','Komunikasi'];
 // Bentuk kokurikuler, Pasal 16 ayat (2) Permendikdasmen 13/2025.
 const KOKURIKULER_FORM_LABEL={LINTAS_DISIPLIN:'Pembelajaran kolaboratif lintas disiplin ilmu', TUJUH_KEBIASAAN:'Gerakan 7 Kebiasaan Anak Indonesia Hebat', LAINNYA:'Cara lainnya'};
+// v1.78: tingkat CP. Isian lama yang bebas ("7", "Kelas VII", "vii") dibaca sebagai VII/VIII/IX;
+// kosong atau tidak dikenali = berlaku semua tingkat (Fase D).
+function normGradeLevel(v){
+  const t=String(v||'').trim().toUpperCase().replace(/^KELAS\s*/,'');
+  return {'7':'VII','8':'VIII','9':'IX','VII':'VII','VIII':'VIII','IX':'IX'}[t]||null;
+}
+function cpForGrade(cp, grade){ const g=normGradeLevel(cp && cp.grade_level); return !grade || !g || g===grade; }
+// Tingkat yang boleh dibuka di halaman CP & TP: Admin semua; guru hanya tingkat kelas yang ia ajar untuk mapel itu.
+function cptpGradesFor(subjectId){
+  if(effectiveCanEdit()) return ['VII','VIII','IX'];
+  let asg=state.teacherAssignments.filter(a=>a.subject_id===subjectId && a.academic_year_id===state.activeAcademicYearId && a.semester===state.semester);
+  if(!asg.length) asg=state.teacherAssignments.filter(a=>a.subject_id===subjectId);
+  return ['VII','VIII','IX'].filter(g=>asg.some(a=>gradeLevelOfClass(a.class_id)===g));
+}
 function gradeLevelOfClass(classId){
   const c=state.allClasses.find(x=>x.id===classId);
   const m=String(c?c.name:'').trim().toUpperCase().match(/^(VII|VIII|IX)(?:-|\s|$)/);
@@ -6882,9 +6896,10 @@ function cptpSubjects(){
   const ids=new Set(state.teacherAssignments.map(a=>a.subject_id));
   return state.allSubjects.filter(s=>ids.has(s.id));
 }
-function tpOptionsHtml(subjectId, selectedId){
+function tpOptionsHtml(subjectId, selectedId, grade){
   let html='<option value="">— Tidak ditautkan —</option>';
-  state.learningOutcomes.filter(c=>c.subject_id===subjectId).forEach(cp=>{
+  // v1.78: hanya CP tingkat kelas ini (atau CP semua tingkat); TP yang sudah terpilih tetap ditampilkan.
+  state.learningOutcomes.filter(c=>c.subject_id===subjectId && (cpForGrade(c, grade) || state.learningObjectives.some(t=>t.id===selectedId && t.learning_outcome_id===c.id))).forEach(cp=>{
     const tps=state.learningObjectives.filter(t=>t.learning_outcome_id===cp.id && ((!isArchived(t) && !isArchived(cp)) || t.id===selectedId)).sort((a,b)=>a.sequence-b.sequence);
     if(!tps.length) return;
     html+=`<optgroup label="${escapeHtml(cp.code||cp.description.slice(0,30))}">`;
@@ -6897,20 +6912,28 @@ function renderCPTP(){
   const allowedSubjects=cptpSubjects();
   if(!allowedSubjects.some(s=>s.id===state.activeSubjectId)) state.activeSubjectId = allowedSubjects[0] ? allowedSubjects[0].id : null;
   const subjectOptions = allowedSubjects.map(s=>`<option value="${s.id}" ${s.id===state.activeSubjectId?'selected':''}>${escapeHtml(s.name)}</option>`).join('');
+  // v1.78: CP & TP ditampilkan per tingkat. Guru hanya melihat tingkat kelas yang ia ajar; Admin boleh "Semua tingkat".
+  const grades=state.activeSubjectId ? cptpGradesFor(state.activeSubjectId) : [];
+  const isAdminCP=effectiveCanEdit();
+  if(isAdminCP){ if(state.cptpGrade && !grades.includes(state.cptpGrade)) state.cptpGrade=''; if(state.cptpGrade===undefined) state.cptpGrade=''; }
+  else if(!grades.includes(state.cptpGrade)) state.cptpGrade=grades[0]||'';
+  const gradeOptions=(isAdminCP?['']:[]).concat(grades).map(g=>`<option value="${g}" ${g===state.cptpGrade?'selected':''}>${g?'Kelas '+g:'Semua tingkat'}</option>`).join('');
 
   document.getElementById('content').innerHTML=`
     <div class="ctxbar">
       <div class="field"><label>Mata Pelajaran</label><select id="cptp-mapel" ${allowedSubjects.length?'':'disabled'}>${subjectOptions || `<option value="">${effectiveCanEdit()?'Belum ada mata pelajaran':'Belum ada assignment mapel'}</option>`}</select></div>
+      ${gradeOptions?`<div class="field"><label>Tingkat</label><select id="cptp-tingkat">${gradeOptions}</select></div>`:''}
     </div>
     <div class="panel">
       <div class="toolbar"><h2 style="margin:0;">Capaian Pembelajaran (CP) &amp; Tujuan Pembelajaran (TP)</h2>
         <button class="btn btn-primary" id="add-cp">+ Tambah CP</button>
       </div>
-      <div class="helptext">CP berlaku untuk Fase D (seluruh tingkat SMP) kecuali diisi tingkat tertentu. TP disusun berurutan di bawah tiap CP, lalu ditautkan ke item asesmen di panel bawah halaman ini untuk membantu penulisan Deskripsi Nilai.</div>
+      <div class="helptext">${state.cptpGrade?`Menampilkan CP & TP <strong>Kelas ${escapeHtml(state.cptpGrade)}</strong>. `:''}Setiap CP sebaiknya diberi <strong>Tingkat</strong> (VII, VIII, atau IX) agar hanya muncul untuk guru dan kelas tingkat itu; CP tanpa tingkat dianggap berlaku untuk semua tingkat. TP disusun berurutan di bawah tiap CP, lalu ditautkan ke item asesmen di panel bawah halaman ini.</div>
       <div id="cp-list"></div>
     </div>`;
 
   document.getElementById('cptp-mapel')?.addEventListener('change', e=>{ state.activeSubjectId=e.target.value||null; savePrefs(); renderCPTP(); });
+  document.getElementById('cptp-tingkat')?.addEventListener('change', e=>{ state.cptpGrade=e.target.value; renderCPTP(); });
 
   if(!state.activeSubjectId){
     document.getElementById('cp-list').innerHTML='<div class="empty-state">Pilih mata pelajaran terlebih dahulu.</div>';
@@ -6931,12 +6954,12 @@ async function drawTPLinkPanel(){
   const yearName=(state.academicYears.find(y=>y.id===yearId)||{}).name||'-';
   const classIds=isAdmin ? activeOnly(state.allClasses).map(c=>c.id)
     : [...new Set(state.teacherAssignments.filter(a=>a.academic_year_id===yearId && a.semester===semester && a.subject_id===subjectId).map(a=>a.class_id))];
-  const classes=state.allClasses.filter(c=>classIds.includes(c.id));
-  if(!state.tpLinkClassId || !classIds.includes(state.tpLinkClassId)) state.tpLinkClassId=classes[0]?classes[0].id:null;
+  const classes=state.allClasses.filter(c=>classIds.includes(c.id) && (!state.cptpGrade || gradeLevelOfClass(c.id)===state.cptpGrade));
+  if(!state.tpLinkClassId || !classes.some(c=>c.id===state.tpLinkClassId)) state.tpLinkClassId=classes[0]?classes[0].id:null;
   const head=`<h2>Tautkan Item Penilaian ke Tujuan Pembelajaran</h2>
     <div class="helptext">Pilih TP yang diukur oleh setiap item (mis. UH 1 → TP 1). Satu TP boleh dipakai beberapa item; item yang mencakup banyak TP (mis. Sumatif Akhir Semester) dibiarkan tidak ditautkan. Tautan dipakai untuk Capaian Kompetensi otomatis, ketuntasan per TP, dan opsi Persentase TP. Konteks: <strong>${escapeHtml(yearName)} · ${escapeHtml(semester)}</strong> (ubah di menu lain melalui pilihan Tahun Pelajaran/Semester).</div>`;
   if(!subjectId){ el.innerHTML=head+'<div class="empty-state">Pilih mata pelajaran terlebih dahulu.</div>'; return; }
-  if(!classes.length){ el.innerHTML=head+`<div class="empty-state">${isAdmin?'Belum ada kelas.':'Anda tidak memiliki assignment mapel ini pada tahun pelajaran & semester aktif.'}</div>`; return; }
+  if(!classes.length){ el.innerHTML=head+`<div class="empty-state">${isAdmin?'Belum ada kelas'+(state.cptpGrade?' tingkat '+escapeHtml(state.cptpGrade):'')+'.':'Anda tidak memiliki assignment mapel ini'+(state.cptpGrade?' di kelas '+escapeHtml(state.cptpGrade):'')+' pada tahun pelajaran & semester aktif.'}</div>`; return; }
   el.innerHTML=head+`
     <div class="field" style="max-width:260px;"><label>Kelas</label><select id="tpl-kelas">${classes.map(c=>`<option value="${c.id}" ${c.id===state.tpLinkClassId?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}</select></div>
     <div id="tpl-body"><div class="empty-state">Memuat item penilaian...</div></div>`;
@@ -6954,10 +6977,10 @@ async function drawTPLinkPanel(){
   const locked=gp.status==='LOCKED';
   const rows=(gcs||[]).flatMap(gc=>(items||[]).filter(i=>i.grade_component_id===gc.id).map(item=>`<tr>
     <td>${escapeHtml(gc.name)}</td><td>${escapeHtml(item.name)}</td>
-    <td><select data-tpl-item="${item.id}" ${locked?'disabled':''} style="max-width:420px;">${tpOptionsHtml(subjectId, item.learning_objective_id)}</select></td></tr>`)).join('');
-  const hasTP=state.learningOutcomes.some(c=>c.subject_id===subjectId);
+    <td><select data-tpl-item="${item.id}" ${locked?'disabled':''} style="max-width:420px;">${tpOptionsHtml(subjectId, item.learning_objective_id, gradeLevelOfClass(classId))}</select></td></tr>`)).join('');
+  const hasTP=state.learningOutcomes.some(c=>c.subject_id===subjectId && cpForGrade(c, gradeLevelOfClass(classId)));
   body.innerHTML=`${locked?'<div class="flow-note">🔒 Periode nilai kelas ini sudah dikunci — tautan TP tidak dapat diubah.</div>':''}
-    ${!hasTP?'<div class="flow-note">Belum ada CP/TP untuk mapel ini. Tambahkan CP dan TP di bagian atas halaman ini dulu.</div>':''}
+    ${!hasTP?`<div class="flow-note">Belum ada CP/TP mapel ini untuk tingkat ${escapeHtml(gradeLevelOfClass(classId)||'-')}. Tambahkan CP (Tingkat ${escapeHtml(gradeLevelOfClass(classId)||'-')}) dan TP-nya di bagian atas halaman ini dulu.</div>`:''}
     <div class="tablewrap"><table><thead><tr><th>Komponen</th><th>Item</th><th>Tujuan Pembelajaran</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="3" class="empty-state">Belum ada item penilaian. Admin perlu menyiapkan Komponen Penilaian.</td></tr>'}</tbody></table></div>`;
   body.querySelectorAll('[data-tpl-item]').forEach(sel=>sel.addEventListener('change', async e=>{
@@ -6970,14 +6993,14 @@ async function drawTPLinkPanel(){
 }
 
 function drawCPList(){
-  const cpAll=state.learningOutcomes.filter(c=>c.subject_id===state.activeSubjectId);
+  const cpAll=state.learningOutcomes.filter(c=>c.subject_id===state.activeSubjectId && cpForGrade(c, state.cptpGrade));
   const tpAll=state.learningObjectives.filter(t=>cpAll.some(c=>c.id===t.learning_outcome_id));
   const cpList=visibleWithArchive('cptp', cpAll);
   const el=document.getElementById('cp-list');
   if(!el) return;
   const toggle=archiveToggleHtml('cptp', [...cpAll, ...tpAll]);
   const bindToggle=()=>el.querySelectorAll('[data-arsip-toggle="cptp"]').forEach(c=>c.addEventListener('change', e=>{ state.showArchived.cptp=e.target.checked; drawCPList(); }));
-  if(!cpList.length){ el.innerHTML=(toggle?`<div style="margin-bottom:10px;">${toggle}</div>`:'')+'<div class="empty-state">Belum ada CP untuk mata pelajaran ini.</div>'; bindToggle(); return; }
+  if(!cpList.length){ el.innerHTML=(toggle?`<div style="margin-bottom:10px;">${toggle}</div>`:'')+`<div class="empty-state">Belum ada CP untuk mata pelajaran ini${state.cptpGrade?' di Kelas '+escapeHtml(state.cptpGrade):''}.</div>`; bindToggle(); return; }
   el.innerHTML=(toggle?`<div style="margin-bottom:10px;">${toggle}</div>`:'')+cpList.map(cp=>{
     const tpList=visibleWithArchive('cptp', state.learningObjectives.filter(t=>t.learning_outcome_id===cp.id)).sort((a,b)=>a.sequence-b.sequence);
     const tpRows=tpList.map(tp=>`<tr>
@@ -6988,7 +7011,7 @@ function drawCPList(){
     </tr>`).join('') || '<tr><td colspan="4" class="empty-state">Belum ada TP.</td></tr>';
     return `<div class="panel" style="margin-bottom:14px;">
       <div class="toolbar">
-        <div><strong>${escapeHtml(cp.code||'CP')}</strong> — ${escapeHtml(cp.description)}${cp.grade_level?` <span class="badge badge-blue">Tingkat ${escapeHtml(cp.grade_level)}</span>`:''}${isArchived(cp)?' <span class="badge badge-orange">Arsip</span>':''}</div>
+        <div><strong>${escapeHtml(cp.code||'CP')}</strong> — ${escapeHtml(cp.description)}${normGradeLevel(cp.grade_level)?` <span class="badge badge-blue">Kelas ${escapeHtml(normGradeLevel(cp.grade_level))}</span>`:' <span class="badge badge-orange" title="Isi Tingkat lewat Ubah CP agar CP ini hanya muncul di tingkatnya">Semua tingkat</span>'}${isArchived(cp)?' <span class="badge badge-orange">Arsip</span>':''}</div>
         <div class="row-actions">${isArchived(cp)
           ?`<button class="btn btn-outline btn-sm" data-cp-unarc="${cp.id}">Pulihkan CP</button><button class="btn btn-danger btn-sm" data-cp-del="${cp.id}">Hapus CP Permanen</button>`
           :`<button class="btn btn-outline btn-sm" data-cp-edit="${cp.id}">Ubah CP</button><button class="btn btn-outline btn-sm" data-cp-arc="${cp.id}">Arsipkan CP</button>`}
@@ -7029,10 +7052,18 @@ function drawCPList(){
   arcBind('data-tp-arc','learning_objectives',true,'TP'); arcBind('data-tp-unarc','learning_objectives',false,'TP');
 }
 
+// Pilihan tingkat di modal CP: Admin boleh "Semua tingkat"; guru hanya tingkat yang ia ajar.
+function cpGradeChoices(existing){
+  const cur=existing ? (normGradeLevel(existing.grade_level)||'') : (state.cptpGrade||'');
+  const grades=cptpGradesFor(state.activeSubjectId);
+  const opts=(effectiveCanEdit()||!grades.length?['']:[]).concat(effectiveCanEdit()?['VII','VIII','IX']:grades);
+  if(!opts.includes(cur)) opts.unshift(cur);
+  return opts.map(g=>`<option value="${g}" ${g===cur?'selected':''}>${g?'Kelas '+g:'Semua tingkat (Fase D)'}</option>`).join('');
+}
 function openCPModal(existing){
   openModal(`<h3>${existing?'Ubah CP':'Tambah CP'}</h3>
     <div class="field"><label>Kode (opsional)</label><input type="text" id="cp-code" value="${existing?escapeHtml(existing.code||''):''}" placeholder="cth. CP-1"></div>
-    <div class="field"><label>Tingkat (opsional — kosongkan jika berlaku Fase D/semua tingkat)</label><input type="text" id="cp-grade" value="${existing?escapeHtml(existing.grade_level||''):''}" placeholder="cth. VII"></div>
+    <div class="field"><label>Tingkat</label><select id="cp-grade">${cpGradeChoices(existing)}</select><div class="helptext" style="margin:4px 0 0;">CP hanya muncul untuk guru dan kelas tingkat ini.</div></div>
     <div class="field"><label>Deskripsi Capaian Pembelajaran</label><textarea id="cp-desc" rows="3">${existing?escapeHtml(existing.description):''}</textarea></div>
     <div class="modal-foot"><button class="btn btn-outline" id="cp-cancel">Batal</button><button class="btn btn-primary" id="cp-save">Simpan</button></div>`,
   box=>{
@@ -7040,7 +7071,7 @@ function openCPModal(existing){
     box.querySelector('#cp-save').addEventListener('click', async ()=>{
       const description=box.querySelector('#cp-desc').value.trim();
       if(!description){ toast('Deskripsi CP wajib diisi','err'); return; }
-      const payload={subject_id:state.activeSubjectId, code:box.querySelector('#cp-code').value.trim()||null, grade_level:box.querySelector('#cp-grade').value.trim()||null, description, updated_at:new Date().toISOString()};
+      const payload={subject_id:state.activeSubjectId, code:box.querySelector('#cp-code').value.trim()||null, grade_level:box.querySelector('#cp-grade').value||null, description, updated_at:new Date().toISOString()};
       const {error} = existing ? await sb.from('learning_outcomes').update(payload).eq('id', existing.id) : await sb.from('learning_outcomes').insert(payload);
       if(error){ toast('Gagal menyimpan: '+errMsg(error),'err'); return; }
       closeModal(); toast('Tersimpan','ok'); await loadMaster(); drawCPList();
@@ -7364,7 +7395,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.77</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.78</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
