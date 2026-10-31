@@ -1141,8 +1141,9 @@ function autoDescTemplates(mapel){ return Object.values(DESC_LEVEL_TEXT).map(f=>
 function effectiveDescription(studentId, score){
   const savedRow=state.descriptionsRows.find(r=>r.student_id===studentId);
   if(!savedRow || !String(savedRow.text||'').trim()){
+    // v1.79: hanya dari data TP; tanpa TP bernilai, deskripsi tidak dibuat otomatis (Panduan 2025 Bab 5).
     const tp=buildTPInsight(studentId);
-    return tp? tp.suggestion : descTemplate(score, subjectName(state.activeSubjectId));
+    return tp? tp.suggestion : '';
   }
   const mapel=subjectName(state.activeSubjectId);
   const saved=savedRow.text.trim();
@@ -4077,9 +4078,10 @@ function renderDeskripsi(){
     const text = effectiveDescription(s.id, fin);
     const savedRow=state.descriptionsRows.find(r=>r.student_id===s.id);
     const saved=!!(savedRow && String(savedRow.text||'').trim());
+    const noTP=!saved && !text;
     return `<tr>
       <td style="vertical-align:top; padding-top:12px;">${escapeHtml(s.name)}<br><span class="badge badge-blue">${round1(fin)} · ${pred}</span><br><span class="badge ${saved?'badge-green':'badge-orange'}" data-desc-state="${s.id}" style="margin-top:4px;">${saved?'Tersimpan':'Belum disimpan'}</span></td>
-      <td><textarea data-stu="${s.id}" rows="2">${escapeHtml(text)}</textarea>
+      <td>${noTP?'<div class="flow-note" style="margin:0 0 6px;">Belum ada nilai pada kolom yang ditautkan ke TP, sehingga deskripsi tidak dibuat otomatis. Tautkan kolom nilai ke TP (menu CP &amp; TP), atau tulis deskripsi sendiri.</div>':''}<textarea data-stu="${s.id}" rows="2" placeholder="Tulis deskripsi capaian kompetensi…">${escapeHtml(text)}</textarea>
         <div class="row-actions" style="margin-top:6px;">
           <button class="btn btn-outline btn-sm" data-tmpl="${s.id}">Gunakan Template</button>
           <button class="btn btn-outline btn-sm" data-tphelp="${s.id}">💡 Bantuan TP</button>
@@ -4093,7 +4095,7 @@ function renderDeskripsi(){
     ${ctxBarHTML()}
     <div class="panel">
       <div class="toolbar"><h2 style="margin:0;">Deskripsi Nilai (Capaian Kompetensi)</h2>${list.length?'<button class="btn btn-primary" id="desc-save-all">💾 Simpan Semua</button>':''}</div>
-      <div class="helptext">Teks ini dicetak di kolom <strong>Capaian Kompetensi</strong> rapor. Usulan awal dibuat otomatis: dari Tujuan Pembelajaran tertinggi &amp; terendah bila item penilaian sudah ditautkan ke TP, atau dari Nilai Akhir bila belum. Silakan sesuaikan, lalu klik <strong>Simpan</strong> per siswa atau <strong>Simpan Semua</strong>. Status <span class="badge badge-orange">Belum disimpan</span> berarti rapor masih memakai deskripsi otomatis.</div>
+      <div class="helptext">Teks ini dicetak di kolom <strong>Capaian Kompetensi</strong> rapor. Usulan dibuat otomatis dari <strong>ketercapaian setiap TP</strong> terhadap KKTP (Panduan Pembelajaran dan Asesmen 2025, Bab 5): kompetensi yang sudah dikuasai (TP tertinggi) dan yang perlu ditingkatkan (TP terendah), disertai tindak lanjut singkat. Hanya kolom nilai <strong>sumatif</strong> yang ditautkan ke TP yang dipakai; asesmen formatif tidak dimasukkan. Silakan sesuaikan, lalu klik <strong>Simpan</strong> per siswa atau <strong>Simpan Semua</strong>. Status <span class="badge badge-orange">Belum disimpan</span> berarti rapor masih memakai usulan otomatis.</div>
       <div class="tablewrap"><table><thead><tr><th style="width:160px;">Siswa</th><th>Deskripsi</th></tr></thead>
       <tbody>${rows || '<tr><td colspan="2" class="empty-state">Belum ada nilai untuk dibuatkan deskripsi.</td></tr>'}</tbody></table></div>
     </div>`;
@@ -4223,18 +4225,42 @@ function tpAchievementList(itemScores, kktp, assessedTpIds){
   });
   return list.sort((a,b)=>a.sequence-b.sequence);
 }
-// Pola kalimat contoh Lampiran Panduan: "Mencapai kompetensi dengan sangat baik dalam hal ....
-// Perlu peningkatan dalam hal ...." — TP tercapai ditulis dulu, TP belum tercapai sesudahnya.
-// "sangat baik" bila rata-rata TP tercapai >= 81 (interval "perlu pengayaan" pada Panduan), selain itu "baik".
+// v1.79 — Deskripsi Capaian Kompetensi menurut Panduan Pembelajaran dan Asesmen Edisi Revisi 2025, Bab 5:
+// berbasis ketercapaian setiap TP terhadap KKTP; memuat kompetensi yang sudah dicapai dan yang perlu
+// ditingkatkan; menonjolkan capaian tertinggi & terendah (maks. 3 TP tercapai, 2 TP perlu ditingkatkan);
+// kalimat positif, tanpa angka; strategi tindak lanjut singkat bila ada yang perlu ditingkatkan.
+// Kata kualitas mengikuti rentang Predikat sekolah (tidak ada ambang angka baku di kode).
+const CAPAIAN_MAX_OK=3, CAPAIAN_MAX_NO=2;
+function joinSerta(list){
+  if(list.length<=1) return list.join('');
+  // "serta" bila salah satu rumusan sudah memuat "dan", agar tidak "… tabel dan diagram dan …".
+  if(list.length===2) return list[0]+(list.some(x=>/\bdan\b/.test(x))?' serta ':' dan ')+list[1];
+  return list.slice(0,-1).join(', ')+', serta '+list[list.length-1];
+}
+function capaianQuality(avg){ const lv=descLevel(avg); return lv==='SB'?'sangat baik':lv==='B'?'baik':'cukup baik'; }
+// list: hasil tpAchievementList untuk satu siswa (hanya TP yang punya nilai). Kosong → null (tidak dibuat otomatis).
 function capaianSentence(list){
-  const ok=list.filter(t=>t.achieved), no=list.filter(t=>!t.achieved);
-  const parts=[];
-  if(ok.length){
-    const avgOk=ok.reduce((a,t)=>a+t.avg,0)/ok.length;
-    parts.push(`Mencapai kompetensi dengan ${avgOk>=81?'sangat baik':'baik'} dalam hal ${joinPhrases(ok.map(t=>tpPhrase(t.text)))}.`);
+  const scored=(list||[]).filter(t=>t.avg!==null && t.avg!==undefined);
+  if(!scored.length) return null;
+  const ok=scored.filter(t=>t.achieved).sort((a,b)=>b.avg-a.avg);
+  const no=scored.filter(t=>!t.achieved).sort((a,b)=>a.avg-b.avg);
+  const okNames=ok.slice(0,CAPAIAN_MAX_OK).map(t=>tpPhrase(t.text));
+  const noNames=no.slice(0,CAPAIAN_MAX_NO).map(t=>tpPhrase(t.text));
+  const avgOk=ok.length ? ok.reduce((a,t)=>a+t.avg,0)/ok.length : 0;
+  if(!no.length){
+    // Kondisi 1: semua TP tercapai — tanpa kalimat kelemahan, ditutup pengembangan lanjutan.
+    const q=capaianQuality(avgOk);
+    return `Menunjukkan penguasaan yang ${q} dalam ${joinSerta(okNames)}. ${q==='sangat baik'
+      ? 'Siap mengembangkan kemampuan lebih lanjut melalui tantangan belajar yang lebih tinggi.'
+      : 'Dapat terus mengembangkan kemampuan melalui latihan yang lebih bervariasi.'}`;
   }
-  if(no.length) parts.push(`Perlu peningkatan dalam hal ${joinPhrases(no.map(t=>tpPhrase(t.text)))}.`);
-  return parts.join(' ');
+  if(ok.length && no.length<=ok.length){
+    // Kondisi 2: sebagian tercapai — yang dikuasai, lalu yang perlu ditingkatkan + tindak lanjut.
+    return `Menunjukkan penguasaan yang ${capaianQuality(avgOk)} dalam ${joinSerta(okNames)}. Perlu meningkatkan kemampuan dalam ${joinSerta(noNames)} melalui latihan bertahap dengan pendampingan guru.`;
+  }
+  // Kondisi 3: lebih banyak yang belum tercapai — yang sudah dikuasai (bila ada), lalu prioritas pendampingan.
+  const first=ok.length ? `Sudah menunjukkan kemampuan dalam ${joinSerta(ok.slice(0,2).map(t=>tpPhrase(t.text)))}. ` : '';
+  return `${first}Perlu pendampingan secara bertahap untuk meningkatkan kemampuan dalam ${joinSerta(noNames)}. Dengan latihan yang teratur dan bimbingan guru, kemampuan ini dapat terus berkembang.`;
 }
 // itemScores: [{tpId, value}] — nilai item yang sudah ditautkan ke Tujuan Pembelajaran.
 function tpInsightFromScores(itemScores, kktp){
@@ -4253,7 +4279,7 @@ function tpInsightFromScores(itemScores, kktp){
     highest:{...highest, text:tpText(highest.tpId)},
     lowest:{...lowest, text:tpText(lowest.tpId)},
     list,
-    suggestion: capaianSentence(list)
+    suggestion: capaianSentence(list)||''
   };
 }
 
@@ -6151,9 +6177,10 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
       // Template otomatis lama yang tersimpan mengikuti Nilai Akhir terbaru (sama dengan halaman Deskripsi).
       description=descTemplate(final, subject.name);
     } else if(!savedText){
+      // v1.79: usulan otomatis hanya dari data TP; tanpa data TP tidak dikarang (dicetak kosong + peringatan).
       const tp=tpInsightFromScores(tpScores, kktp);
-      description = tp? tp.suggestion : descTemplate(final, subject.name);
-      descSource = 'auto';
+      description = tp && tp.suggestion ? tp.suggestion : '';
+      descSource = description ? 'auto' : 'none';
     }
     results.push({
       subjectName: subject.name,
@@ -6619,6 +6646,7 @@ async function renderRaporPreview(studentIds, classId, yearId, semester){
     if(d.status!=='DISAHKAN') warns.push(`${nm}: status rapor masih "${STATUS_LABEL[d.status]}", belum Disahkan`);
     if(o.body && d.kokurikulerText && d.kokurikulerText.auto) warns.push(`${nm}: ${d.kokurikulerText.text?'paragraf Kokurikuler disusun otomatis dari tema & checklist dimensi (catatan naratif wali kelas belum diisi)':'Kokurikuler belum diisi sama sekali'}`);
     if(o.body){ const autoDesc=(d.grades||[]).filter(g=>g.descSource==='auto'); if(autoDesc.length) warns.push(`${nm}: Capaian Kompetensi ${autoDesc.length} mapel masih memakai deskripsi otomatis karena belum disimpan guru mapel (${autoDesc.slice(0,4).map(g=>g.subjectName).join(', ')}${autoDesc.length>4?', ...':''})`); }
+    if(o.body){ const noDesc=(d.grades||[]).filter(g=>g.descSource==='none'); if(noDesc.length) warns.push(`${nm}: Capaian Kompetensi ${noDesc.length} mapel masih KOSONG karena belum ada nilai pada kolom yang ditautkan ke TP dan guru belum menulis deskripsi (${noDesc.slice(0,4).map(g=>g.subjectName).join(', ')}${noDesc.length>4?', ...':''})`); }
     if(o.body){ const kosong=(d.grades||[]).filter(g=>g.final===null); if(kosong.length) warns.push(`${nm}: ${kosong.length} mapel belum ada nilai sehingga kosong di rapor (${kosong.slice(0,4).map(g=>g.subjectName).join(', ')}${kosong.length>4?', ...':''})`); }
     if(!d.issueDate) noDate=true;
     if(!d.identityDate) noIdDate=true;
@@ -7395,7 +7423,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.78</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.79</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
