@@ -1112,26 +1112,26 @@ function gradeTemplateSubitems(templateComponentId){
   return state.gradeTemplateSubitems.filter(x=>x.template_component_id===templateComponentId).sort((a,b)=>Number(a.sequence)-Number(b.sequence));
 }
 
-// Kalimat deskripsi otomatis berbasis Nilai Akhir mengikuti rentang Predikat sekolah:
-// predikat tertinggi -> "sangat baik", kedua -> "baik", tengah -> "cukup baik",
-// predikat terendah -> "memerlukan penguatan". Tanpa pengaturan predikat: ambang lama 85/70.
+// v1.80: Kurikulum Merdeka tidak memakai predikat. Kata kualitas mengikuti KKTP mapel, pola interval
+// Panduan Pembelajaran dan Asesmen 2025 (Bab 3, Pendekatan 3): >= KKTP = sudah mencapai ("baik");
+// paruh atas antara KKTP dan 100 = sudah mencapai, perlu tantangan lebih ("sangat baik").
+// Contoh KKTP 61 → sangat baik mulai 80,5 (≈ contoh panduan 81–100). Di bawah KKTP = perlu penguatan.
+// Teks DESC_LEVEL_TEXT tidak diubah agar deskripsi template lama yang tersimpan tetap dikenali.
 const DESC_LEVEL_TEXT={
   SB:m=>`Menunjukkan penguasaan yang sangat baik terhadap kompetensi ${m}.`,
   B:m=>`Menunjukkan penguasaan yang baik terhadap kompetensi ${m}.`,
   C:m=>`Menunjukkan penguasaan yang cukup baik terhadap kompetensi ${m}.`,
   K:m=>`Masih memerlukan penguatan pada beberapa kompetensi ${m}.`
 };
-function descLevel(score){
-  const ranks=state.predikatSettings.filter(p=>Number.isFinite(Number(p.min))).map(p=>Number(p.min)).sort((a,b)=>b-a);
-  if(!ranks.length){ return score>=85?'SB':score>=70?'B':'K'; }
+function kktpExcellentFrom(kktp){ const k=Number(kktp)||0; return k+(100-k)/2; }
+function descLevel(score, kktp){
+  const k=Number.isFinite(Number(kktp)) ? Number(kktp) : getCurrentKKM();
   const v=round1(Number(score)||0);
-  let idx=ranks.findIndex(m=>v>=m); if(idx<0) idx=ranks.length-1;   // sama dengan getPredikat()
-  if(idx===ranks.length-1) return ranks.length===1?'B':'K';          // predikat terendah
-  if(idx===0) return 'SB';
-  if(idx===1) return 'B';
-  return 'C';
+  if(v>=kktpExcellentFrom(k)) return 'SB';
+  if(v>=k) return 'B';
+  return 'K';
 }
-function descTemplate(score, mapel){ return DESC_LEVEL_TEXT[descLevel(score)](mapel); }
+function descTemplate(score, mapel, kktp){ return DESC_LEVEL_TEXT[descLevel(score, kktp)](mapel); }
 // Semua varian kalimat otomatis (untuk mengenali deskripsi otomatis lama yang tersimpan).
 function autoDescTemplates(mapel){ return Object.values(DESC_LEVEL_TEXT).map(f=>f(mapel)); }
 // Deskripsi otomatis yang pernah disimpan harus mengikuti Nilai Akhir terbaru.
@@ -1148,7 +1148,7 @@ function effectiveDescription(studentId, score){
   const mapel=subjectName(state.activeSubjectId);
   const saved=savedRow.text.trim();
   const autoTemplates=autoDescTemplates(mapel);
-  return autoTemplates.includes(saved) ? descTemplate(score,mapel) : savedRow.text;
+  return autoTemplates.includes(saved) ? descTemplate(score,mapel,getCurrentKKM()) : savedRow.text;
 }
 function effectiveCanEdit(){ return profile && profile.role==='admin'; }
 // Kepala Sekolah (Tahap 34): hanya memantau. Database menolak semua penulisan; di aplikasi
@@ -3886,13 +3886,11 @@ function renderAkhir(){
   const list=studentsInActiveSubject();
   const rows=list.map((s,i)=>{
     const base=computeBase(s.id), conv=getConverted(s.id), fin=getFinal(s.id);
-    const pred=getPredikat(fin);
     return `<tr>
       <td>${i+1}</td><td>${escapeHtml(s.nis)}</td><td>${escapeHtml(s.nisn||'')}</td><td>${escapeHtml(s.name)}</td>
       <td>${hasAnyScore(s.id)?round1(base):'-'}</td>
       <td>${conv!==null?round1(conv):'<span class="muted">-</span>'}</td>
       <td><strong>${hasAnyScore(s.id)?round1(fin):'-'}</strong></td>
-      <td><span class="badge badge-blue">${hasAnyScore(s.id)?pred:'-'}</span></td>
       <td>${conv!==null&&canEditScores()?`<button class="btn btn-outline btn-sm" data-revert="${s.id}">Kembalikan</button>`:''}</td>
     </tr>`;
   }).join('');
@@ -3905,8 +3903,8 @@ function renderAkhir(){
       <div class="helptext">Nilai Akhir = Nilai Konversi bila konversi sudah diterapkan, jika tidak menggunakan Nilai Dasar. Nilai asli/input tidak pernah tertimpa dan selalu dapat ditelusuri.</div>
       ${tpMissingNoteHtml()}
       <div class="tablewrap"><table>
-        <thead><tr><th>No</th><th>NIS</th><th>NISN</th><th>Nama</th><th>Nilai Dasar</th><th>Nilai Konversi</th><th>Nilai Akhir</th><th>Predikat</th><th></th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="9" class="empty-state">Belum ada siswa.</td></tr>'}</tbody>
+        <thead><tr><th>No</th><th>NIS</th><th>NISN</th><th>Nama</th><th>Nilai Dasar</th><th>Nilai Konversi</th><th>Nilai Akhir</th><th></th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="8" class="empty-state">Belum ada siswa.</td></tr>'}</tbody>
       </table></div>
     </div>`;
   bindCtxBar(renderAkhir);
@@ -3937,7 +3935,7 @@ function renderRekap(){
   const topHead=`<tr>
     <th rowspan="2">No</th><th rowspan="2">NIS</th><th rowspan="2">NISN</th><th rowspan="2">Nama</th>
     ${componentCols.map(x=>`<th colspan="${x.items.length+1}">${escapeHtml(x.gc.name)} (${Number(x.gc.weight||0)}%)</th>`).join('')}
-    <th rowspan="2">Nilai Dasar</th><th rowspan="2">Nilai Konversi</th><th rowspan="2">Nilai Akhir</th><th rowspan="2">Predikat</th><th rowspan="2">KKTP</th><th rowspan="2">Status</th><th rowspan="2">Deskripsi</th>
+    <th rowspan="2">Nilai Dasar</th><th rowspan="2">Nilai Konversi</th><th rowspan="2">Nilai Akhir</th><th rowspan="2">KKTP</th><th rowspan="2">Status</th><th rowspan="2">Deskripsi</th>
   </tr>`;
   const subHead=`<tr>${componentCols.map(x=>x.items.map(item=>`<th>${escapeHtml(item.name)}</th>`).join('')+`<th>Rata-rata</th>`).join('')}</tr>`;
 
@@ -3954,7 +3952,6 @@ function renderRekap(){
     const base=active?computeBase(s.id):null;
     const conv=active?getConverted(s.id):null;
     const fin=active?getFinal(s.id):null;
-    const pred=fin!==null?getPredikat(fin):'-';
     const tps=active?tpStatusFor(s.id):null;
     const status=fin===null?'-':tps?`${tps.achieved}/${tps.total} TP tercapai`:(fin>=currentKKM?'Tuntas':'Belum Tuntas');
     const statusOk=tps? tps.achieved===tps.total : fin>=currentKKM;
@@ -3965,7 +3962,6 @@ function renderRekap(){
       <td>${base!==null?round1(base):'<span class="muted">-</span>'}</td>
       <td>${conv!==null?round1(conv):'<span class="muted">-</span>'}</td>
       <td><strong>${fin!==null?round1(fin):'-'}</strong></td>
-      <td>${pred==='-'?'-':`<span class="badge badge-blue">${escapeHtml(pred)}</span>`}</td>
       <td>${active?currentKKM:'-'}</td>
       <td>${active?`<span class="badge ${statusOk?'badge-green':'badge-red'}">${status}</span>`:'-'}</td>
       <td style="min-width:280px;white-space:normal;">${escapeHtml(desc)}</td>
@@ -4074,13 +4070,13 @@ function renderAnalisis(){
 function renderDeskripsi(){
   const list=studentsInActiveSubject().filter(s=>hasActiveScore(s.id));
   const rows=list.map(s=>{
-    const fin=getFinal(s.id), pred=getPredikat(fin);
+    const fin=getFinal(s.id), tps=tpStatusFor(s.id);
     const text = effectiveDescription(s.id, fin);
     const savedRow=state.descriptionsRows.find(r=>r.student_id===s.id);
     const saved=!!(savedRow && String(savedRow.text||'').trim());
     const noTP=!saved && !text;
     return `<tr>
-      <td style="vertical-align:top; padding-top:12px;">${escapeHtml(s.name)}<br><span class="badge badge-blue">${round1(fin)} · ${pred}</span><br><span class="badge ${saved?'badge-green':'badge-orange'}" data-desc-state="${s.id}" style="margin-top:4px;">${saved?'Tersimpan':'Belum disimpan'}</span></td>
+      <td style="vertical-align:top; padding-top:12px;">${escapeHtml(s.name)}<br><span class="badge badge-blue">${round1(fin)}${tps?` · ${tps.achieved}/${tps.total} TP tercapai`:''}</span><br><span class="badge ${saved?'badge-green':'badge-orange'}" data-desc-state="${s.id}" style="margin-top:4px;">${saved?'Tersimpan':'Belum disimpan'}</span></td>
       <td>${noTP?'<div class="flow-note" style="margin:0 0 6px;">Belum ada nilai pada kolom yang ditautkan ke TP, sehingga deskripsi tidak dibuat otomatis. Tautkan kolom nilai ke TP (menu CP &amp; TP), atau tulis deskripsi sendiri.</div>':''}<textarea data-stu="${s.id}" rows="2" placeholder="Tulis deskripsi capaian kompetensi…">${escapeHtml(text)}</textarea>
         <div class="row-actions" style="margin-top:6px;">
           <button class="btn btn-outline btn-sm" data-tmpl="${s.id}">Gunakan Template</button>
@@ -4103,7 +4099,7 @@ function renderDeskripsi(){
   document.querySelectorAll('[data-tmpl]').forEach(b=>b.addEventListener('click', ()=>{
     const s=state.students.find(x=>x.id===b.dataset.tmpl);
     const fin=getFinal(s.id);
-    document.querySelector(`textarea[data-stu="${s.id}"]`).value = descTemplate(fin, subjectName(state.activeSubjectId));
+    document.querySelector(`textarea[data-stu="${s.id}"]`).value = descTemplate(fin, subjectName(state.activeSubjectId), getCurrentKKM());
   }));
   document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click', ()=>{
     copyText(document.querySelector(`textarea[data-stu="${b.dataset.copy}"]`).value);
@@ -4229,7 +4225,7 @@ function tpAchievementList(itemScores, kktp, assessedTpIds){
 // berbasis ketercapaian setiap TP terhadap KKTP; memuat kompetensi yang sudah dicapai dan yang perlu
 // ditingkatkan; menonjolkan capaian tertinggi & terendah (maks. 3 TP tercapai, 2 TP perlu ditingkatkan);
 // kalimat positif, tanpa angka; strategi tindak lanjut singkat bila ada yang perlu ditingkatkan.
-// Kata kualitas mengikuti rentang Predikat sekolah (tidak ada ambang angka baku di kode).
+// Kata kualitas mengikuti KKTP mapel (v1.80; predikat tidak dipakai lagi).
 const CAPAIAN_MAX_OK=3, CAPAIAN_MAX_NO=2;
 function joinSerta(list){
   if(list.length<=1) return list.join('');
@@ -4237,9 +4233,9 @@ function joinSerta(list){
   if(list.length===2) return list[0]+(list.some(x=>/\bdan\b/.test(x))?' serta ':' dan ')+list[1];
   return list.slice(0,-1).join(', ')+', serta '+list[list.length-1];
 }
-function capaianQuality(avg){ const lv=descLevel(avg); return lv==='SB'?'sangat baik':lv==='B'?'baik':'cukup baik'; }
+function capaianQuality(avg, kktp){ return descLevel(avg, kktp)==='SB' ? 'sangat baik' : 'baik'; }
 // list: hasil tpAchievementList untuk satu siswa (hanya TP yang punya nilai). Kosong → null (tidak dibuat otomatis).
-function capaianSentence(list){
+function capaianSentence(list, kktp){
   const scored=(list||[]).filter(t=>t.avg!==null && t.avg!==undefined);
   if(!scored.length) return null;
   const ok=scored.filter(t=>t.achieved).sort((a,b)=>b.avg-a.avg);
@@ -4249,14 +4245,14 @@ function capaianSentence(list){
   const avgOk=ok.length ? ok.reduce((a,t)=>a+t.avg,0)/ok.length : 0;
   if(!no.length){
     // Kondisi 1: semua TP tercapai — tanpa kalimat kelemahan, ditutup pengembangan lanjutan.
-    const q=capaianQuality(avgOk);
+    const q=capaianQuality(avgOk, kktp);
     return `Menunjukkan penguasaan yang ${q} dalam ${joinSerta(okNames)}. ${q==='sangat baik'
       ? 'Siap mengembangkan kemampuan lebih lanjut melalui tantangan belajar yang lebih tinggi.'
       : 'Dapat terus mengembangkan kemampuan melalui latihan yang lebih bervariasi.'}`;
   }
   if(ok.length && no.length<=ok.length){
     // Kondisi 2: sebagian tercapai — yang dikuasai, lalu yang perlu ditingkatkan + tindak lanjut.
-    return `Menunjukkan penguasaan yang ${capaianQuality(avgOk)} dalam ${joinSerta(okNames)}. Perlu meningkatkan kemampuan dalam ${joinSerta(noNames)} melalui latihan bertahap dengan pendampingan guru.`;
+    return `Menunjukkan penguasaan yang ${capaianQuality(avgOk, kktp)} dalam ${joinSerta(okNames)}. Perlu meningkatkan kemampuan dalam ${joinSerta(noNames)} melalui latihan bertahap dengan pendampingan guru.`;
   }
   // Kondisi 3: lebih banyak yang belum tercapai — yang sudah dikuasai (bila ada), lalu prioritas pendampingan.
   const first=ok.length ? `Sudah menunjukkan kemampuan dalam ${joinSerta(ok.slice(0,2).map(t=>tpPhrase(t.text)))}. ` : '';
@@ -4279,7 +4275,7 @@ function tpInsightFromScores(itemScores, kktp){
     highest:{...highest, text:tpText(highest.tpId)},
     lowest:{...lowest, text:tpText(lowest.tpId)},
     list,
-    suggestion: capaianSentence(list)||''
+    suggestion: capaianSentence(list, kktp)||''
   };
 }
 
@@ -4326,21 +4322,21 @@ function renderExport(){
     </div>`;
   bindCtxBar(renderExport);
   function simpleRows(){
-    const header=['No','NIS','NISN','Nama','Nilai Akhir','Predikat','Deskripsi'];
+    const header=['No','NIS','NISN','Nama','Nilai Akhir','Deskripsi'];
     const list=studentsInActiveSubject().filter(s=>hasActiveScore(s.id));
     const rows=list.map((s,i)=>{
-      const fin=getFinal(s.id); const pred=getPredikat(fin);
+      const fin=getFinal(s.id);
       const desc=effectiveDescription(s.id, fin);
-      return [i+1, s.nis, s.nisn||'', s.name, round1(fin), pred, desc];
+      return [i+1, s.nis, s.nisn||'', s.name, round1(fin), desc];
     });
     return [header, ...rows];
   }
   function fullRows(){
-    const header=['No','NIS','NISN','Nama','Nilai Dasar','Nilai Konversi','Nilai Akhir','Predikat'];
+    const header=['No','NIS','NISN','Nama','Nilai Dasar','Nilai Konversi','Nilai Akhir'];
     const list=studentsInActiveSubject().filter(s=>hasActiveScore(s.id));
     const rows=list.map((s,i)=>{
       const base=computeBase(s.id), conv=getConverted(s.id), fin=getFinal(s.id);
-      return [i+1, s.nis, s.nisn||'', s.name, round1(base), conv!==null?round1(conv):'', round1(fin), getPredikat(fin)];
+      return [i+1, s.nis, s.nisn||'', s.name, round1(base), conv!==null?round1(conv):'', round1(fin)];
     });
     return [header, ...rows];
   }
@@ -5010,12 +5006,8 @@ function renderPengaturan(){
     </div>
 
     <div class="panel">
-      <h2>Pengaturan Predikat</h2>
-      <div class="helptext">Interval predikat dapat disesuaikan. Predikat dihitung dari Nilai Akhir (dibulatkan 1 desimal): siswa mendapat predikat dengan <strong>Min tertinggi</strong> yang sudah dicapai — mis. A 90–100, B 80–89: nilai 89,5 mendapat B. Predikat tidak dicetak di isi rapor (format Panduan 2025), tetapi tampil di Nilai Akhir, Rekap, Deskripsi, dan Export.</div>
-      ${(()=>{ const iss=predikatIssues(state.predikatSettings); return iss.length?`<div class="flow-note" style="margin-bottom:10px;"><strong>Periksa pengaturan predikat:</strong><ul style="margin:6px 0 0 18px; padding:0;">${iss.map(x=>'<li>'+escapeHtml(x)+'</li>').join('')}</ul></div>`:(state.predikatSettings.length?'<div class="success-note" style="margin-bottom:10px;">Rentang predikat sudah lengkap 0–100, tidak tumpang tindih, dan tanpa celah.</div>':''); })()}
-      <div class="tablewrap"><table><thead><tr><th>Label</th><th>Min</th><th>Max</th><th></th></tr></thead>
-      <tbody id="pred-table">${rows}</tbody></table></div>
-      <button class="btn btn-outline btn-sm" id="add-pred" style="margin-top:10px;">+ Tambah Predikat</button>
+      <h2>Predikat</h2>
+      <div class="info-note" style="margin-bottom:0;">Sejak v1.80 predikat (A/B/C/D) <strong>tidak dipakai lagi</strong>, sesuai Kurikulum Merdeka dan Panduan Pembelajaran dan Asesmen 2025: rapor memuat <strong>Nilai Akhir</strong> dan <strong>Deskripsi Capaian Kompetensi</strong>. Ketercapaian ditentukan oleh <strong>KKTP</strong> (menu Kriteria Ketercapaian TP). Kata kualitas pada deskripsi otomatis: nilai TP ≥ KKTP = "baik", paruh atas antara KKTP dan 100 = "sangat baik". Data predikat lama tetap tersimpan, tetapi tidak dibaca aplikasi.</div>
     </div>
 
 
@@ -5161,7 +5153,7 @@ function renderPengaturan(){
   }
   bind();
 
-  document.getElementById('add-pred').addEventListener('click', async ()=>{
+  document.getElementById('add-pred')?.addEventListener('click', async ()=>{
     const {error}=await sb.from('predikat_settings').insert({label:'-', min:0, max:0});
     if(error){ toast('Gagal menambah predikat: '+errMsg(error),'err'); return; }
     toast('Baris predikat baru ditambahkan — isi Label, Min, dan Max.','ok');
@@ -6175,7 +6167,7 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
     let description=savedText, descSource='manual';
     if(savedText && autoTemplates.includes(savedText)){
       // Template otomatis lama yang tersimpan mengikuti Nilai Akhir terbaru (sama dengan halaman Deskripsi).
-      description=descTemplate(final, subject.name);
+      description=descTemplate(final, subject.name, kktp);
     } else if(!savedText){
       // v1.79: usulan otomatis hanya dari data TP; tanpa data TP tidak dikarang (dicetak kosong + peringatan).
       const tp=tpInsightFromScores(tpScores, kktp);
@@ -6185,7 +6177,6 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
     results.push({
       subjectName: subject.name,
       final: round1(final),
-      predikat: getPredikat(final),
       description,
       descSource
     });
@@ -6200,7 +6191,7 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
   results.sort((a,b)=>compareSubjectNames(a.subjectName,b.subjectName));
   return results;
 }
-function emptyGradeRow(subject){ return {subjectName:subject.name, final:null, predikat:'', description:'', descSource:'empty'}; }
+function emptyGradeRow(subject){ return {subjectName:subject.name, final:null, description:'', descSource:'empty'}; }
 // Baris kosong mapel Agama hanya untuk agama murid; bila agama murid belum diisi, mapel agama
 // yang khusus satu agama tidak ditampilkan agar rapor tidak memuat semua mapel agama.
 function emptyRowAllowed(studentId, subject){
@@ -7423,7 +7414,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.79</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.80</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
@@ -7536,7 +7527,7 @@ function studentHistoryHtml(h){
   const head=h.contexts.map(c=>`<th style="text-align:center;">${escapeHtml(historyYearName(c.yearId))}<br>${escapeHtml(c.semester)} · ${escapeHtml(historyClassName(c.classId))}</th>`).join('');
   const rows=subjects.map((name,i)=>`<tr><td>${i+1}</td><td>${escapeHtml(name)}</td>${h.contexts.map(c=>{
     const g=c.grades.find(x=>x.subjectName===name);
-    return `<td style="text-align:center;" ${g?`title="Predikat ${escapeHtml(g.predikat||'-')}"`:''}>${g?g.final:'<span class="muted">–</span>'}</td>`;
+    return `<td style="text-align:center;">${g?g.final:'<span class="muted">–</span>'}</td>`;
   }).join('')}</tr>`).join('');
   const avgRow=`<tr><td></td><td><strong>Rata-rata</strong></td>${h.contexts.map(c=>{
     const v=c.grades.map(g=>Number(g.final)).filter(n=>!isNaN(n));
