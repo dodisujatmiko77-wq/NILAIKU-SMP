@@ -304,6 +304,8 @@
   .modal .field{margin-bottom:12px;}
   .modal-foot{display:flex; justify-content:flex-end; gap:8px; margin-top:16px;}
   .modal.modal-wide{max-width:780px;}
+  .tph-table td.tph-tp{white-space:normal; min-width:220px; line-height:1.4;}
+  @media (max-width:640px){ .tph-table td.tph-tp{min-width:0;} .tph-table th,.tph-table td{padding:6px 5px; font-size:12.5px;} .tph-table .badge{white-space:normal; font-size:11px;} }
   .id-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:0 14px;}
   .id-sec{font-family:var(--font-head); font-size:13px; font-weight:600; color:var(--blue-700); margin:14px 0 8px; padding-bottom:4px; border-bottom:1px solid var(--border);}
   .id-err{background:var(--red-100); color:var(--red-600); border-radius:8px; padding:10px 12px; font-size:13px; margin-top:10px;}
@@ -4334,10 +4336,11 @@ function openTPHelperModal(studentId, studentName){
   }
   openModal(`<h3>Bantuan Deskripsi — ${escapeHtml(studentName)}</h3>
     <div class="helptext">Dihitung dari rata-rata nilai item yang ditautkan ke setiap Tujuan Pembelajaran, dibandingkan dengan KKTP <strong>${round1(getCurrentKKM())}</strong>. Ini bahan bantu, bukan deskripsi jadi — tetap sesuaikan kalimatnya sebelum disimpan.</div>
-    <div class="tablewrap" style="margin-bottom:14px;"><table><thead><tr><th>TP</th><th>Rata-rata</th><th>Ketercapaian</th></tr></thead><tbody>${insight.list.map(t=>`<tr><td>${escapeHtml((t.code?t.code+' — ':'')+t.text)}</td><td>${round1(t.avg)}</td><td>${t.achieved?'<span class="badge badge-green">Tercapai</span>':'<span class="badge badge-red">Belum tercapai *</span>'}</td></tr>`).join('')}</tbody></table></div>
-    <div class="field"><label>Saran Kalimat</label><textarea id="tph-suggestion" rows="3">${escapeHtml(insight.suggestion)}</textarea></div>
+    <div class="tablewrap" style="margin-bottom:14px;"><table class="tph-table"><thead><tr><th>TP</th><th style="text-align:center;">Rata-rata</th><th>Ketercapaian</th></tr></thead><tbody>${insight.list.map(t=>`<tr><td class="tph-tp">${t.code?`<strong>${escapeHtml(t.code)}</strong> — `:''}${escapeHtml(t.text)}</td><td style="text-align:center;">${round1(t.avg)}</td><td>${t.achieved?'<span class="badge badge-green">Tercapai</span>':'<span class="badge badge-red">Belum tercapai *</span>'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="field"><label>Saran Kalimat</label><textarea id="tph-suggestion" rows="5" style="width:100%;">${escapeHtml(insight.suggestion)}</textarea></div>
     <div class="modal-foot"><button class="btn btn-outline" id="tph-close">Tutup</button><button class="btn btn-primary" id="tph-use">Gunakan di Deskripsi</button></div>`,
   box=>{
+    box.classList.add('modal-wide'); // v1.82: rumusan TP panjang tidak lagi memotong kolom Rata-rata/Ketercapaian
     box.querySelector('#tph-close').addEventListener('click', closeModal);
     box.querySelector('#tph-use').addEventListener('click', ()=>{
       const target=document.querySelector(`textarea[data-stu="${studentId}"]`);
@@ -7458,7 +7461,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.81</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.82</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
