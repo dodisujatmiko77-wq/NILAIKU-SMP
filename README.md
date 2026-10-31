@@ -16,7 +16,7 @@ Dikembangkan dan dirancang oleh **Dodi Sujatmiko**.
 | `sql/migrasi/` | Migrasi database Supabase per tahap (jalankan berurutan di SQL Editor) |
 | `sql/diagnostik/` | Kueri baca-saja untuk memeriksa database (tidak mengubah apa pun) |
 | `docs/HANDOFF.md` | Catatan serah terima teknis: riwayat versi, migrasi, dan aturan kerja |
-| `docs/panduan/` | Panduan Penggunaan (guru & wali kelas) dan Panduan Admin, PDF interaktif |
+| `docs/panduan/` | Panduan Penggunaan (guru & wali kelas), Panduan Admin, dan Panduan Deskripsi Capaian Kompetensi, PDF interaktif |
 | `docs/presentasi/` | Bahan presentasi sosialisasi (PowerPoint) |
 
 ## Memasang di Netlify
