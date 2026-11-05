@@ -7643,7 +7643,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.2</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.3</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
@@ -7792,7 +7792,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.2';
+const APP_VERSION='2.0.3';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -7940,18 +7940,24 @@ function flowStatus(){
   const tps=(state.learningObjectives||[]).filter(t=>!isArchived(t) && cps.some(c=>c.id===t.learning_outcome_id));
   const items=state.gradeComponentItems||[];
   const linked=items.filter(i=>i.learning_objective_id).length;
-  const compName=id=>((state.gradeComponents||[]).find(c=>c.id===id)||{}).name||'';
-  const unlinkedSlm=items.filter(i=>!i.learning_objective_id && !/akhir|\bsas\b|\bsat\b|\bpas\b|\bpat\b/i.test(compName(i.grade_component_id)+' '+i.name)).length;
+  // v2.0.3: yang wajib ditautkan adalah setiap TP (minimal ke satu kolom), bukan setiap kolom.
+  const linkedTp=new Set(items.map(i=>i.learning_objective_id).filter(Boolean));
+  const tpLeft=tps.filter(t=>!linkedTp.has(t.id));
+  // v2.0.3: kolom cadangan yang belum berisi nilai satu pun tidak dihitung.
+  const usedIds=new Set(state.scoresRows.map(r=>r.grade_component_item_id).filter(Boolean));
+  const used=items.filter(i=>usedIds.has(i.id));
   const list=studentsInActiveSubject();
-  const ids=new Set(list.map(s=>s.id)), itemIds=new Set(items.map(i=>i.id));
+  const ids=new Set(list.map(s=>s.id)), itemIds=new Set(used.map(i=>i.id));
   const filled=new Set(state.scoresRows.filter(r=>ids.has(r.student_id) && itemIds.has(r.grade_component_item_id)).map(r=>r.student_id+'|'+r.grade_component_item_id)).size;
-  const expected=list.length*items.length;
+  const expected=list.length*used.length;
   const finals=list.filter(s=>hasActiveScore(s.id)).length;
   const desc=state.descriptionsRows.filter(r=>ids.has(r.student_id) && String(r.text||'').trim()).length;
   return [
     {page:'cp_tp', label:'CP & TP', sub:`${tps.length} TP`, done:tps.length>0},
-    {page:'cp_tp', label:'Tautan TP', sub:unlinkedSlm?`${unlinkedSlm} kolom SLM belum`:`${linked}/${items.length} kolom`, done:linked>0 && !unlinkedSlm},
-    {page:'input', label:'Input Nilai', sub:`${filled}/${expected} terisi`, done:expected>0 && filled>=expected},
+    {page:'cp_tp', label:'Tautan TP', sub:!tps.length?'belum ada TP':tpLeft.length?`${tpLeft.length} TP belum ditautkan`:`${tps.length} TP tertaut`, done:tps.length>0 && !tpLeft.length,
+      tip:tpLeft.length?'Belum ditautkan ke kolom nilai: '+tpLeft.map(t=>t.code||t.description).join(', '):`${linked} dari ${items.length} kolom ditautkan; kolom lain (mis. STS, SAS, kolom cadangan) tidak wajib.`},
+    {page:'input', label:'Input Nilai', sub:used.length?`${filled}/${expected} terisi`:'belum ada nilai', done:expected>0 && filled>=expected,
+      tip:`${used.length} kolom sudah dipakai dari ${items.length} kolom. Kolom yang belum berisi nilai satu pun tidak dihitung.`},
     {page:'akhir', label:'Nilai Akhir', sub:`${finals}/${list.length} siswa`, done:list.length>0 && finals>=list.length},
     {page:'deskripsi', label:'Deskripsi', sub:`${desc}/${list.length} tersimpan`, done:list.length>0 && desc>=list.length},
   ];
@@ -7961,7 +7967,7 @@ function flowStepperHTML(){
   const steps=flowStatus();
   const curIdx=state.currentPage==='cp_tp'?0:state.currentPage==='input'?2:state.currentPage==='akhir'?3:4;
   return `<div class="flow-steps">${steps.map((s,i)=>`${i?`<div class="fs-line ${steps[i-1].done?'done':''}"></div>`:''}
-    <button type="button" class="fs-step ${s.done?'done':''} ${i===curIdx?'on':''}" data-flow="${s.page}" title="Buka ${escapeHtml(s.label)}">
+    <button type="button" class="fs-step ${s.done?'done':''} ${i===curIdx?'on':''}" data-flow="${s.page}" title="${escapeHtml(s.tip||('Buka '+s.label))}">
       <span class="fs-n">${s.done?icon('check',14):i+1}</span><span class="fs-t">${escapeHtml(s.label)}<small>${escapeHtml(s.sub)}</small></span></button>`).join('')}</div>`;
 }
 document.addEventListener('click', e=>{ const b=e.target.closest && e.target.closest('[data-flow]'); if(b) goPage(b.dataset.flow); });
@@ -8043,26 +8049,31 @@ async function loadProgress(force){
       const sIds=new Set(studs.map(s=>s.id));
       const per=periodBy.get(k)||null;
       const its=per? (itemsByPeriod[per.id]||[]) : [];
-      const itIds=new Set(its.map(i=>i.id));
+      const usedIds=new Set(rows.map(r=>r.grade_component_item_id));
+      const used=its.filter(i=>usedIds.has(i.id));            // v2.0.3: kolom cadangan kosong tidak dihitung
+      const itIds=new Set(used.map(i=>i.id));
       const filled=new Set(rows.filter(r=>sIds.has(r.student_id) && itIds.has(r.grade_component_item_id)).map(r=>r.student_id+'|'+r.grade_component_item_id)).size;
-      const expected=studs.length*its.length;
+      const expected=studs.length*used.length;
       const linked=its.filter(i=>i.learning_objective_id).length;
-      const unlinkedSlm=its.filter(i=>!i.learning_objective_id && !/akhir|\bsas\b|\bsat\b|\bpas\b|\bpat\b/i.test(i.compName+' '+i.name)).length;
       const grade=gradeLevelOfClass(cid);
       const cps=(state.learningOutcomes||[]).filter(c=>c.subject_id===sid && !isArchived(c) && cpForGrade(c,grade));
-      const tpCount=(state.learningObjectives||[]).filter(t=>!isArchived(t) && cps.some(c=>c.id===t.learning_outcome_id)).length;
+      const tpList=(state.learningObjectives||[]).filter(t=>!isArchived(t) && cps.some(c=>c.id===t.learning_outcome_id));
+      const tpCount=tpList.length;
+      const linkedTp=new Set(its.map(i=>i.learning_objective_id).filter(Boolean));
+      const tpLeft=tpList.filter(t=>!linkedTp.has(t.id)).length; // v2.0.3: setiap TP minimal ditautkan ke satu kolom
       const desc=[...(descBy[k]||[])].filter(id=>sIds.has(id)).length;
       const fillR=expected? filled/expected : 0, descR=studs.length? desc/studs.length : 0;
-      const pct=Math.round(10*(tpCount>0) + 10*(linked>0) + 60*fillR + 20*descR);
+      const pct=Math.round(10*(tpCount>0) + 10*(tpCount? (tpCount-tpLeft)/tpCount : 0) + 60*fillR + 20*descR);
       let next=null;
       if(!per) next={label:'Periode nilai belum dibuka', page:null, warn:true};
       else if(!tpCount) next={label:'Tambah CP & TP', page:'cp_tp'};
       else if(!linked) next={label:'Tautkan kolom nilai ke TP', page:'cp_tp'};
+      else if(its.length && !used.length) next={label:'Mulai isi nilai', page:'input'};
       else if(filled<expected) next={label:`Isi nilai (${expected-filled} kotak kosong)`, page:'input'};
       else if(desc<studs.length) next={label:`Simpan deskripsi (${studs.length-desc} siswa)`, page:'deskripsi'};
       const teachers=asg.filter(a=>a.class_id===cid && a.subject_id===sid).map(a=>a.teacher_id);
       pairs.push({classId:cid, subjectId:sid, className:cls.name, subjectName:sub.name, grade, period:per, students:studs.length, items:its.length,
-        filled, expected, linked, unlinkedSlm, tpCount, desc, pct:Math.min(100,pct), next, teachers});
+        filled, expected, linked, tpLeft, tpCount, used:used.length, desc, pct:Math.min(100,pct), next, teachers});
     });
     pairs.sort((a,b)=>classOrder({name:a.className},{name:b.className}) || compareSubjectNames(a.subjectName,b.subjectName));
     // Rapor per kelas (wali)
@@ -8119,8 +8130,8 @@ async function renderGuruHome(){
     const done=!x.next;
     const items=[
       chk(x.tpCount?'ok':'no', x.tpCount?`CP &amp; TP · ${x.tpCount} TP`:'CP &amp; TP belum ada'),
-      chk(!x.items?'no':x.linked&&!x.unlinkedSlm?'ok':x.linked?'warn':'no', !x.items?'Kolom nilai belum disiapkan':x.unlinkedSlm?`${x.unlinkedSlm} kolom SLM belum ditautkan ke TP`:x.linked?'Kolom nilai ditautkan ke TP':'Belum ada tautan TP'),
-      chk(x.expected&&x.filled>=x.expected?'ok':x.filled?'warn':'no', x.expected?`Nilai ${x.filled} / ${x.expected} kotak`:'Nilai belum bisa diisi'),
+      chk(!x.items||!x.tpCount?'no':!x.tpLeft?'ok':x.linked?'warn':'no', !x.items?'Kolom nilai belum disiapkan':!x.tpCount?'Tautan TP (menunggu TP)':x.tpLeft?`${x.tpLeft} TP belum ditautkan ke kolom nilai`:`Semua TP (${x.tpCount}) sudah ditautkan`),
+      chk(x.expected&&x.filled>=x.expected?'ok':x.filled?'warn':'no', x.expected?`Nilai ${x.filled} / ${x.expected} kotak`:x.items?'Nilai belum diisi':'Nilai belum bisa diisi'),
       chk(x.students&&x.desc>=x.students?'ok':x.desc?'warn':'no', `Deskripsi ${x.desc} / ${x.students} tersimpan`),
     ].join('');
     return `<div class="tcard">
