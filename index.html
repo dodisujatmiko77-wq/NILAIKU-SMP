@@ -7643,7 +7643,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.3</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.4</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
@@ -7792,7 +7792,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.3';
+const APP_VERSION='2.0.4';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -8015,7 +8015,7 @@ async function loadProgress(force){
     const myClassIds=[...new Set([...myAsg.map(a=>a.class_id), ...myHomeroomClassIds()])];
     const f=q=>{ q=q.eq('academic_year_id',Y).eq('semester',S); return teacher? q.in('class_id', myClassIds.length?myClassIds:['-']) : q; };
     const safe=r=>(r && !r.error ? (r.data||[]) : null);
-    const [asgR, hrR, gpR, ssR, dsR, scR, rsR, prR] = await Promise.all([
+    const [asgR, hrR, gpR, ssR, dsR, scR, rsR, prR, rdR] = await Promise.all([
       teacher? {data:myAsg} : fetchAllRows(()=>f(sb.from('teacher_assignments').select('id,teacher_id,class_id,subject_id')).order('id')),
       teacher? {data:state.homeroomAssignments.filter(a=>a.academic_year_id===Y && a.semester===S)} : fetchAllRows(()=>f(sb.from('homeroom_assignments').select('id,teacher_id,class_id')).order('id')),
       fetchAllRows(()=>f(sb.from('grade_periods').select('id,class_id,subject_id,status')).order('id')),
@@ -8024,6 +8024,7 @@ async function loadProgress(force){
       fetchAllRowsPar(()=>f(sb.from('scores').select('id,student_id,class_id,subject_id,grade_component_item_id')).order('id')),
       fetchAllRows(()=>f(sb.from('report_status').select('id,student_id,class_id,status')).order('id')),
       (effectiveCanEdit()||isKepsek())? fetchAllRows(()=>sb.from('profiles').select('id,name,email,role,is_active,phone,nip,created_at').order('name').order('id')) : {data:[]},
+      sb.from('report_settings').select('issue_date').eq('academic_year_id',Y).eq('semester',S).maybeSingle(),
     ]);
     const periods=safe(gpR)||[];
     const comps=periods.length? await inChunks('grade_components','grade_period_id',periods.map(x=>x.id),'id,grade_period_id,name') : [];
@@ -8083,7 +8084,8 @@ async function loadProgress(force){
       cnt.DRAFT=Math.max(0, n-cnt.DIVERIFIKASI_WALI-cnt.DIKUNCI-cnt.DISAHKAN);
       reportBy[c.id]={students:n, ...cnt}; });
     const data={pairs, homerooms:hr, reportBy, reportKnown:!!rs, profiles:prof, activeClasses,
-      pendingUsers:prof.filter(x=>x.is_active===false), assignments:asg};
+      pendingUsers:prof.filter(x=>x.is_active===false), assignments:asg,
+      issueDate:(rdR && !rdR.error && rdR.data && rdR.data.issue_date) || null, issueKnown:!!(rdR && !rdR.error)};
     PROG.key=key; PROG.data=data; PROG.t=Date.now(); PROG.ms=PROG.t-t0;
     return data;
   })();
@@ -8096,6 +8098,18 @@ async function openPair(classId, subjectId, page){
   await loadContextData(); goPage(page);
 }
 function classOrder(a,b){ const g=n=>({VII:1,VIII:2,IX:3}[String(n).toUpperCase().split(/[-\s]/)[0]]||9); return g(a.name)-g(b.name) || String(a.name).localeCompare(String(b.name),'id',{numeric:true}); }
+// v2.0.4: hitung mundur ke Tanggal Penerbitan Rapor (Pengaturan → Tanggal Rapor) = hari pembagian rapor.
+function raporCountdown(iso){
+  if(!iso) return null;
+  const [y,m,d]=String(iso).slice(0,10).split('-').map(Number); if(!y||!m||!d) return null;
+  const t=new Date(); const today=new Date(t.getFullYear(),t.getMonth(),t.getDate());
+  const days=Math.round((new Date(y,m-1,d)-today)/86400000);
+  const date=new Date(y,m-1,d).toLocaleDateString('id-ID',{day:'numeric',month:'long',year:'numeric'});
+  const cls=days<0?'pill-green':days<=7?'pill-red':days<=30?'pill-orange':'pill-blue';
+  const rel=days<0?'sudah dibagikan':days===0?'hari ini':days===1?'besok':`${days} hari lagi`;
+  return {days, date, cls, rel, ic:days<0?'ic-green':days<=7?'ic-red':days<=30?'ic-orange':'ic-blue'};
+}
+function countdownPill(P){ const c=P&&raporCountdown(P.issueDate); return c?` · <span class="pill ${c.cls}">${icon('calendar',13)} Rapor dibagikan ${escapeHtml(c.date)} (${c.rel})</span>`:''; }
 function pctColor(p){ return p>=100?'var(--green-600)':p>=60?'var(--blue-600)':p>=30?'var(--orange-600)':'var(--red-600)'; }
 function progBar(p, color){ return `<div class="pbar"><i style="width:${Math.max(0,Math.min(100,p))}%;background:${color||pctColor(p)}"></i></div>`; }
 function greet(){ const h=new Date().getHours(); return h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam'; }
@@ -8124,6 +8138,7 @@ async function renderGuruHome(){
   if(state.currentPage!=='dashboard') return;
   const pairs=P.pairs;
   const tot=pairs.reduce((a,x)=>({f:a.f+x.filled,e:a.e+x.expected,d:a.d+x.desc,s:a.s+x.students}),{f:0,e:0,d:0,s:0});
+  const cd=raporCountdown(P.issueDate);
   const todo=pairs.filter(x=>x.next && x.next.page).length;
   const fillPct=tot.e?Math.round(100*tot.f/tot.e):0;
   const cards=pairs.map(x=>{
@@ -8158,12 +8173,12 @@ async function renderGuruHome(){
     </div>`; }).join('');
   el.innerHTML=`
     <div class="home-head"><div><h1 class="hello">${greet()}, ${escapeHtml(firstName(profile.name)||'Bapak/Ibu')} 👋</h1>
-      <p class="muted">${!pairs.length?(hrIds.length?`Anda bertugas sebagai <b>Wali Kelas</b> pada ${yearSemLabel()}. Tugas wali kelas ada di bawah ini.`:`Belum ada penugasan pada ${yearSemLabel()}.`):todo?`Ada <b class="t-orange">${todo} pekerjaan</b> yang perlu dilanjutkan pada ${yearSemLabel()}.`:`Semua pekerjaan mapel pada ${yearSemLabel()} sudah selesai. Terima kasih!`}</p></div>${yearSemSwitcher()}</div>
+      <p class="muted">${!pairs.length?(hrIds.length?`Anda bertugas sebagai <b>Wali Kelas</b> pada ${yearSemLabel()}. Tugas wali kelas ada di bawah ini.`:`Belum ada penugasan pada ${yearSemLabel()}.`):todo?`Ada <b class="t-orange">${todo} pekerjaan</b> yang perlu dilanjutkan ${cd&&cd.days>=0?`sebelum rapor dibagikan pada <b>${escapeHtml(cd.date)}</b> (${cd.rel})`:`pada ${yearSemLabel()}`}.`:`Semua pekerjaan mapel pada ${yearSemLabel()} sudah selesai. Terima kasih!`}${!todo||!pairs.length?countdownPill(P):''}</p></div>${yearSemSwitcher()}</div>
     <div class="kpis" ${pairs.length?'':'style="display:none"'}>
       <div class="kpi"><span class="kpi-ic ic-blue">${icon('book')}</span><div><div class="k">Kelas &amp; mapel diajar</div><div class="v">${pairs.length}</div></div></div>
       <div class="kpi"><span class="kpi-ic ic-green">${icon('check')}</span><div><div class="k">Nilai terisi</div><div class="v">${fillPct}% <small>${tot.f}/${tot.e}</small></div></div></div>
       <div class="kpi"><span class="kpi-ic ic-orange">${icon('doc')}</span><div><div class="k">Deskripsi tersimpan</div><div class="v">${tot.d} <small>/ ${tot.s} siswa</small></div></div></div>
-      <div class="kpi"><span class="kpi-ic ic-red">${icon('clock')}</span><div><div class="k">Perlu dilanjutkan</div><div class="v">${todo} <small>pekerjaan</small></div></div></div>
+      ${cd?`<div class="kpi"><span class="kpi-ic ${cd.ic}">${icon('calendar')}</span><div><div class="k">Rapor dibagikan</div><div class="v">${cd.days>0?`${cd.days} <small>hari lagi</small>`:`<small>${cd.rel}</small>`}</div><div class="muted sm">${escapeHtml(cd.date)}</div></div></div>`:`<div class="kpi"><span class="kpi-ic ic-red">${icon('clock')}</span><div><div class="k">Perlu dilanjutkan</div><div class="v">${todo} <small>pekerjaan</small></div></div></div>`}
     </div>
     ${pairs.length?`<h2 class="sec-t">Mata pelajaran saya</h2><div class="tgrid">${cards}</div>`:hrIds.length?'':`<div class="panel"><div class="empty-state">${icon('info',28)}<br>Belum ada penugasan mengajar pada ${yearSemLabel()}. Hubungi Admin.</div></div>`}
     ${hrCards?`<h2 class="sec-t">Tugas wali kelas</h2>${hrCards}`:''}`;
@@ -8209,6 +8224,7 @@ async function renderAdminHome(){
   if(cpNoGrade) actions.push(`<div class="act-row"><span class="st st-warn">!</span><div>${cpNoGrade} CP belum diberi tingkat</div><button type="button" class="btn btn-outline btn-sm" data-go="cp_tp">${kepsek?'Lihat':'Perbaiki'}</button></div>`);
   if(kktpMissing.length) actions.push(`<div class="act-row"><span class="st st-warn">!</span><div>${kktpMissing.length} kotak KKTP masih kosong</div>${kepsek?'':'<button type="button" class="btn btn-outline btn-sm" data-go="kktp">Isi KKTP</button>'}</div>`);
   if(noPeriod) actions.push(`<div class="act-row"><span class="st st-warn">!</span><div>${noPeriod} kelas–mapel belum dibuka periodenya</div>${kepsek?'':'<button type="button" class="btn btn-outline btn-sm" data-go="periode">Buka periode</button>'}</div>`);
+  if(!kepsek && P.issueKnown && !P.issueDate) actions.unshift(`<div class="act-row"><span class="st st-warn">!</span><div>Tanggal penerbitan rapor ${yearSemLabel()} belum diatur<div class="muted sm">Dipakai untuk hitung mundur pembagian rapor di Beranda guru</div></div><button type="button" class="btn btn-outline btn-sm" data-go="pengaturan">Atur tanggal</button></div>`);
   if(!actions.length) actions.push('<div class="act-row"><span class="st st-ok">'+icon('check',12)+'</span><div>Tidak ada yang perlu ditindaklanjuti.</div></div>');
   const map=new Map(P.pairs.map(x=>[x.classId+'|'+x.subjectId,x]));
   const heat=`<div class="tablewrap"><table class="heat"><thead><tr><th class="l">Kelas</th>${subs.map(s=>`<th title="${escapeHtml(s.name)}">${escapeHtml(subjectShort(s.name))}</th>`).join('')}</tr></thead><tbody>
@@ -8216,7 +8232,7 @@ async function renderAdminHome(){
     <div class="legend"><span><i class="hc-4"></i>Lengkap</span><span><i class="hc-3"></i>75–99%</span><span><i class="hc-2"></i>50–74%</span><span><i class="hc-1"></i>25–49%</span><span><i class="hc-0"></i>&lt; 25%</span><span><i class="hc-x"></i>tidak diajarkan</span></div>`;
   const deg=v=>Math.round(360*v/(rep.n||1));
   el.innerHTML=`
-    <div class="home-head"><div><h1 class="hello">${kepsek?'Pemantauan Kepala Sekolah':'Dasbor Admin'}</h1><p class="muted">Kesiapan rapor ${yearSemLabel()}</p></div>
+    <div class="home-head"><div><h1 class="hello">${kepsek?'Pemantauan Kepala Sekolah':'Dasbor Admin'}</h1><p class="muted">Kesiapan rapor ${yearSemLabel()}${countdownPill(P)}</p></div>
       <div class="hh-act">${yearSemSwitcher()}${kepsek?'':`<button type="button" class="btn btn-outline" data-go="export">${icon('download',16)} Export</button>`}<button type="button" class="btn btn-primary" data-go="pantau">${icon('grid',16)} Pantau Kelengkapan</button></div></div>
     <div class="kpis">
       <div class="kpi"><span class="kpi-ic ic-blue">${icon('users')}</span><div><div class="k">Siswa aktif</div><div class="v">${studentsN} <small>${cls.length} kelas</small></div></div></div>
@@ -8284,7 +8300,7 @@ async function renderPantau(){
       const list=pairs.filter(x=>x.subjectId===s.id); const f=list.reduce((a,x)=>a+x.filled,0), e=list.reduce((a,x)=>a+x.expected,0), d=list.reduce((a,x)=>a+x.desc,0), n=list.reduce((a,x)=>a+x.students,0);
       return `<tr><td><b>${escapeHtml(s.name)}</b></td><td>${list.filter(x=>!x.next).length} / ${list.length}</td><td style="min-width:170px"><div class="pb-row">${progBar(e?100*f/e:0)}<b>${e?Math.round(100*f/e):0}%</b></div></td><td>${d} / ${n}</td></tr>`; }).join('')}</tbody></table></div></div>`;
   }
-  el.innerHTML=`<div class="home-head"><div><h1 class="hello">Pantau Kelengkapan</h1><p class="muted">Siapa yang sudah selesai dan siapa yang perlu diingatkan · ${yearSemLabel()}</p></div>
+  el.innerHTML=`<div class="home-head"><div><h1 class="hello">Pantau Kelengkapan</h1><p class="muted">Siapa yang sudah selesai dan siapa yang perlu diingatkan · ${yearSemLabel()}${countdownPill(P)}</p></div>
     <div class="hh-act">${yearSemSwitcher()}<div class="seg">${[['guru','Per guru'],['kelas','Per kelas'],['mapel','Per mapel']].map(([k,l])=>`<button type="button" data-mode="${k}" class="${mode===k?'on':''}">${l}</button>`).join('')}</div>
     <button type="button" class="btn btn-outline" id="pantau-refresh">${icon('repeat',15)} Muat ulang</button></div></div>${body}
     <div class="helptext">Kemajuan = CP &amp; TP (10%) + tautan TP (10%) + nilai terisi (60%) + deskripsi tersimpan (20%). ${isKepsek()?'Halaman ini hanya untuk memantau.':'Tombol WA membuka WhatsApp dengan pesan pengingat yang sudah terisi; nomor diambil dari Profil Saya guru.'} ${progTimeText()}</div>`;
