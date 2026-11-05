@@ -579,6 +579,7 @@
   .rp-mini{display:flex; align-items:center; gap:12px; margin-top:12px; font-size:12.5px; flex-wrap:wrap;} .rp-mini .pbar{max-width:260px;}
   .home-grid{display:grid; grid-template-columns:minmax(0,1.6fr) minmax(280px,1fr); gap:16px; align-items:start;}
   .side-col{display:grid; gap:16px;} .side-col .panel{margin:0;}
+  .home-grid>*, .tgrid>*, .kpis>*{min-width:0;} /* v2.0.2: isi lebar (peta warna) digeser di dalam kotaknya, halaman tidak melebar */
   .heat{border-collapse:separate; border-spacing:3px; font-size:12.5px; width:100%;}
   .heat th{border:0; padding:4px 4px; text-align:center; font-size:11px; background:none;} .heat th.l,.heat td.l{text-align:left; font-weight:700; white-space:nowrap; padding:0 8px 0 2px;}
   .heat td{border:0; padding:0;} .heat tbody tr:hover{background:none;}
@@ -7169,6 +7170,7 @@ function renderCPTP(){
       <div class="field"><label>Mata Pelajaran</label><select id="cptp-mapel" ${allowedSubjects.length?'':'disabled'}>${subjectOptions || `<option value="">${effectiveCanEdit()?'Belum ada mata pelajaran':'Belum ada assignment mapel'}</option>`}</select></div>
       ${gradeOptions?`<div class="field"><label>Tingkat</label><select id="cptp-tingkat">${gradeOptions}</select></div>`:''}
     </div>
+    <div id="cptp-flow"></div>
     <div class="panel">
       <div class="toolbar"><h2 style="margin:0;">Capaian Pembelajaran (CP) &amp; Tujuan Pembelajaran (TP)</h2>
         <button class="btn btn-primary" id="add-cp">+ Tambah CP</button>
@@ -7188,6 +7190,7 @@ function renderCPTP(){
   drawCPList();
   document.getElementById('content').insertAdjacentHTML('beforeend', `<div class="panel" id="tplink-panel"></div>`);
   drawTPLinkPanel();
+  renderCptpFlow();
 }
 
 // Panel "Tautkan Item ke TP" untuk guru mapel & Admin. Konteks: Tahun Pelajaran + Semester aktif,
@@ -7640,7 +7643,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.1</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.2</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
@@ -7789,7 +7792,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.1';
+const APP_VERSION='2.0.2';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -7937,6 +7940,8 @@ function flowStatus(){
   const tps=(state.learningObjectives||[]).filter(t=>!isArchived(t) && cps.some(c=>c.id===t.learning_outcome_id));
   const items=state.gradeComponentItems||[];
   const linked=items.filter(i=>i.learning_objective_id).length;
+  const compName=id=>((state.gradeComponents||[]).find(c=>c.id===id)||{}).name||'';
+  const unlinkedSlm=items.filter(i=>!i.learning_objective_id && !/akhir|\bsas\b|\bsat\b|\bpas\b|\bpat\b/i.test(compName(i.grade_component_id)+' '+i.name)).length;
   const list=studentsInActiveSubject();
   const ids=new Set(list.map(s=>s.id)), itemIds=new Set(items.map(i=>i.id));
   const filled=new Set(state.scoresRows.filter(r=>ids.has(r.student_id) && itemIds.has(r.grade_component_item_id)).map(r=>r.student_id+'|'+r.grade_component_item_id)).size;
@@ -7945,7 +7950,7 @@ function flowStatus(){
   const desc=state.descriptionsRows.filter(r=>ids.has(r.student_id) && String(r.text||'').trim()).length;
   return [
     {page:'cp_tp', label:'CP & TP', sub:`${tps.length} TP`, done:tps.length>0},
-    {page:'cp_tp', label:'Tautan TP', sub:`${linked}/${items.length} kolom`, done:linked>0, anchor:'tautan'},
+    {page:'cp_tp', label:'Tautan TP', sub:unlinkedSlm?`${unlinkedSlm} kolom SLM belum`:`${linked}/${items.length} kolom`, done:linked>0 && !unlinkedSlm},
     {page:'input', label:'Input Nilai', sub:`${filled}/${expected} terisi`, done:expected>0 && filled>=expected},
     {page:'akhir', label:'Nilai Akhir', sub:`${finals}/${list.length} siswa`, done:list.length>0 && finals>=list.length},
     {page:'deskripsi', label:'Deskripsi', sub:`${desc}/${list.length} tersimpan`, done:list.length>0 && desc>=list.length},
@@ -7960,9 +7965,27 @@ function flowStepperHTML(){
       <span class="fs-n">${s.done?icon('check',14):i+1}</span><span class="fs-t">${escapeHtml(s.label)}<small>${escapeHtml(s.sub)}</small></span></button>`).join('')}</div>`;
 }
 document.addEventListener('click', e=>{ const b=e.target.closest && e.target.closest('[data-flow]'); if(b) goPage(b.dataset.flow); });
+// v2.0.2: alur langkah juga di halaman CP & TP (untuk kelas & mapel aktif di bilah atas halaman lain).
+async function renderCptpFlow(){
+  const box=document.getElementById('cptp-flow'); if(!box) return;
+  if(!state.activeClassId || !state.activeSubjectId || (isTeacher() && !teacherHasAssignment(state.activeClassId,state.activeSubjectId))){ box.innerHTML=''; return; }
+  if(state.loadedCtxKey!==ctxKey()) await loadContextDataQuiet();
+  const b=document.getElementById('cptp-flow'); if(!b || state.currentPage!=='cp_tp') return;
+  b.innerHTML=`<div class="muted sm" style="margin:0 0 10px 4px;">Alur kerja untuk <b>${escapeHtml(className(state.activeClassId))} · ${escapeHtml(subjectName(state.activeSubjectId))}</b> (kelas aktif).</div>`+flowStepperHTML();
+}
+document.addEventListener('change', e=>{ if(state.currentPage==='cp_tp' && e.target.matches && e.target.matches('[data-tpl-item]')) setTimeout(()=>{ state.loadedCtxKey=null; renderCptpFlow(); }, 900); });
 
 /* ---------- Data kemajuan per kelas–mapel ---------- */
-const PROG={key:null, data:null, t:0, inflight:null};
+const PROG={key:null, data:null, t:0, inflight:null, ms:0};
+// v2.0.2: tabel besar (nilai, deskripsi) diambil beberapa halaman sekaligus (urut id, hasil tetap lengkap).
+async function fetchAllRowsPar(makeQuery, par=4, page=1000){
+  let all=[];
+  for(let start=0;;start+=page*par){
+    const res=await Promise.all(Array.from({length:par},(_,i)=>makeQuery().range(start+i*page, start+(i+1)*page-1)));
+    for(const r of res){ if(r.error) return {data:all.length?all:null, error:r.error}; all=all.concat(r.data||[]); if(!r.data || r.data.length<page) return {data:all, error:null}; }
+  }
+}
+function progTimeText(){ if(!PROG.ms) return ''; const d=new Date(PROG.t); return `Data dimuat dalam ${(PROG.ms/1000).toFixed(1).replace('.',',')} detik · ${String(d.getHours()).padStart(2,'0')}.${String(d.getMinutes()).padStart(2,'0')}.`; }
 async function inChunks(table, col, ids, cols){
   let out=[];
   for(let i=0;i<ids.length;i+=150){
@@ -7979,6 +8002,7 @@ async function loadProgress(force){
   if(!force && PROG.key===key && PROG.data && Date.now()-PROG.t<90000) return PROG.data;
   if(PROG.inflight && PROG.inflight.key===key) return PROG.inflight.p;
   const p=(async()=>{
+    const t0=Date.now();
     const Y=state.activeAcademicYearId, S=state.semester;
     const teacher=isTeacher();
     const myAsg=state.teacherAssignments.filter(a=>a.academic_year_id===Y && a.semester===S);
@@ -7990,8 +8014,8 @@ async function loadProgress(force){
       teacher? {data:state.homeroomAssignments.filter(a=>a.academic_year_id===Y && a.semester===S)} : fetchAllRows(()=>f(sb.from('homeroom_assignments').select('id,teacher_id,class_id')).order('id')),
       fetchAllRows(()=>f(sb.from('grade_periods').select('id,class_id,subject_id,status')).order('id')),
       fetchAllRows(()=>f(sb.from('student_subjects').select('id,student_id,class_id,subject_id')).order('id')),
-      fetchAllRows(()=>f(sb.from('descriptions').select('id,student_id,class_id,subject_id,text')).order('id')),
-      fetchAllRows(()=>f(sb.from('scores').select('id,student_id,class_id,subject_id,grade_component_item_id')).order('id')),
+      fetchAllRowsPar(()=>f(sb.from('descriptions').select('id,student_id,class_id,subject_id,text')).order('id')),
+      fetchAllRowsPar(()=>f(sb.from('scores').select('id,student_id,class_id,subject_id,grade_component_item_id')).order('id')),
       fetchAllRows(()=>f(sb.from('report_status').select('id,student_id,class_id,status')).order('id')),
       (effectiveCanEdit()||isKepsek())? fetchAllRows(()=>sb.from('profiles').select('id,name,email,role,is_active,phone,nip,created_at').order('name').order('id')) : {data:[]},
     ]);
@@ -8049,7 +8073,7 @@ async function loadProgress(force){
       reportBy[c.id]={students:n, ...cnt}; });
     const data={pairs, homerooms:hr, reportBy, reportKnown:!!rs, profiles:prof, activeClasses,
       pendingUsers:prof.filter(x=>x.is_active===false), assignments:asg};
-    PROG.key=key; PROG.data=data; PROG.t=Date.now();
+    PROG.key=key; PROG.data=data; PROG.t=Date.now(); PROG.ms=PROG.t-t0;
     return data;
   })();
   PROG.inflight={key, p};
@@ -8123,14 +8147,14 @@ async function renderGuruHome(){
     </div>`; }).join('');
   el.innerHTML=`
     <div class="home-head"><div><h1 class="hello">${greet()}, ${escapeHtml(firstName(profile.name)||'Bapak/Ibu')} 👋</h1>
-      <p class="muted">${todo?`Ada <b class="t-orange">${todo} pekerjaan</b> yang perlu dilanjutkan pada ${yearSemLabel()}.`:`Semua pekerjaan mapel pada ${yearSemLabel()} sudah selesai. Terima kasih!`}</p></div>${yearSemSwitcher()}</div>
-    <div class="kpis">
+      <p class="muted">${!pairs.length?(hrIds.length?`Anda bertugas sebagai <b>Wali Kelas</b> pada ${yearSemLabel()}. Tugas wali kelas ada di bawah ini.`:`Belum ada penugasan pada ${yearSemLabel()}.`):todo?`Ada <b class="t-orange">${todo} pekerjaan</b> yang perlu dilanjutkan pada ${yearSemLabel()}.`:`Semua pekerjaan mapel pada ${yearSemLabel()} sudah selesai. Terima kasih!`}</p></div>${yearSemSwitcher()}</div>
+    <div class="kpis" ${pairs.length?'':'style="display:none"'}>
       <div class="kpi"><span class="kpi-ic ic-blue">${icon('book')}</span><div><div class="k">Kelas &amp; mapel diajar</div><div class="v">${pairs.length}</div></div></div>
       <div class="kpi"><span class="kpi-ic ic-green">${icon('check')}</span><div><div class="k">Nilai terisi</div><div class="v">${fillPct}% <small>${tot.f}/${tot.e}</small></div></div></div>
       <div class="kpi"><span class="kpi-ic ic-orange">${icon('doc')}</span><div><div class="k">Deskripsi tersimpan</div><div class="v">${tot.d} <small>/ ${tot.s} siswa</small></div></div></div>
       <div class="kpi"><span class="kpi-ic ic-red">${icon('clock')}</span><div><div class="k">Perlu dilanjutkan</div><div class="v">${todo} <small>pekerjaan</small></div></div></div>
     </div>
-    ${pairs.length?`<h2 class="sec-t">Mata pelajaran saya</h2><div class="tgrid">${cards}</div>`:`<div class="panel"><div class="empty-state">${icon('info',28)}<br>Belum ada penugasan mengajar pada ${yearSemLabel()}. Hubungi Admin.</div></div>`}
+    ${pairs.length?`<h2 class="sec-t">Mata pelajaran saya</h2><div class="tgrid">${cards}</div>`:hrIds.length?'':`<div class="panel"><div class="empty-state">${icon('info',28)}<br>Belum ada penugasan mengajar pada ${yearSemLabel()}. Hubungi Admin.</div></div>`}
     ${hrCards?`<h2 class="sec-t">Tugas wali kelas</h2>${hrCards}`:''}`;
   bindYearSem();
   el.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click', ()=>{ const [c,s,p]=b.dataset.open.split('|'); openPair(c,s,p); }));
@@ -8190,7 +8214,7 @@ async function renderAdminHome(){
       <div class="kpi"><span class="kpi-ic ic-red">${icon(kepsek?'print':'userPlus')}</span><div><div class="k">${kepsek?'Rapor siap cetak':'Akun menunggu'}</div><div class="v">${kepsek?ready+'%':pend.length} <small>${kepsek?'terkunci/disahkan':'perlu diperiksa'}</small></div></div></div>
     </div>
     <div class="home-grid">
-      <div class="panel"><div class="tc-h"><b>Kelengkapan nilai per kelas &amp; mapel</b><span class="muted sm">klik kotak untuk membuka</span></div>${cls.length&&subs.length?heat:'<div class="empty-state">Belum ada kelas–mapel dengan periode nilai.</div>'}</div>
+      <div class="panel"><div class="tc-h"><b>Kelengkapan nilai per kelas &amp; mapel</b><span class="muted sm">klik kotak untuk membuka · ${progTimeText()}</span></div>${cls.length&&subs.length?heat:'<div class="empty-state">Belum ada kelas–mapel dengan periode nilai.</div>'}</div>
       <div class="side-col">
         <div class="panel donut-card"><div class="donut" style="background:conic-gradient(var(--green-600) 0 ${deg(rep.k+rep.s)}deg, var(--blue-600) 0 ${deg(rep.k+rep.s+rep.v)}deg, var(--border) 0 360deg)"><div>${ready}%<small>siap cetak</small></div></div>
           <div class="dl"><b>Status rapor</b>${P.reportKnown?`<span><span class="pill pill-green">${rep.k+rep.s}</span> Terkunci / disahkan</span><span><span class="pill pill-blue">${rep.v}</span> Terverifikasi wali</span><span><span class="pill pill-orange">${rep.d}</span> Masih draf</span>`:'<span class="muted">Belum dapat dimuat.</span>'}</div></div>
@@ -8228,11 +8252,11 @@ async function renderPantau(){
       const sub=[...new Set(list.map(x=>subjectShort(x.subjectName)))].join(', ')+' · '+[...new Set(list.map(x=>x.className))].sort((a,b)=>classOrder({name:a},{name:b})).join(', ');
       const status=pct>=100?'<span class="pill pill-green">Selesai</span>':pct>=85?'<span class="pill pill-blue">Hampir selesai</span>':pct>=35?'<span class="pill pill-orange">Berjalan</span>':'<span class="pill pill-red">Perlu diingatkan</span>';
       const pending=list.filter(x=>x.next).map(x=>`${x.subjectName} ${x.className}: ${x.next.label.toLowerCase()}`);
-      const msg=`Assalamualaikum ${p.name||''}. Pengingat dari Admin NilaiKu SMP untuk ${yearSemLabel().replace(/&amp;/g,'&')}:\n- ${pending.join('\n- ')}\nTerima kasih.`;
-      const wa=pct<100 && p.phone ? waLink(p.phone, msg) : '';
+      const msg=`Assalamualaikum Bapak/Ibu ${p.name||''}\n\nPengingat dari Admin NilaiKu SMP (${yearSemLabel().replace(/&amp;/g,'&')}), pekerjaan yang belum selesai:\n- ${pending.join('\n- ')}\n\nTerima kasih.`;
+      const wa=!isKepsek() && pct<100 && p.phone ? waLink(p.phone, msg) : '';
       return {pct, html:`<tr><td><div class="who"><span class="av2" style="background:${avatarColor(p.name)}">${escapeHtml(userInitials(p.name||'?'))}</span><div><b>${escapeHtml(p.name||'-')}</b><div class="muted sm">${escapeHtml(sub)}</div></div></div></td>
         <td style="min-width:170px"><div class="pb-row">${progBar(pct)}<b>${pct}%</b></div></td><td>${status}</td>
-        <td style="text-align:right;white-space:nowrap">${wa?`<a class="btn btn-outline btn-sm" href="${wa}" target="_blank" rel="noopener">${icon('wa',14)} Ingatkan via WA</a>`:pct<100?'<span class="muted sm">No. HP belum diisi</span>':''}</td></tr>`};
+        <td style="text-align:right;white-space:nowrap">${wa?`<a class="btn btn-outline btn-sm" href="${wa}" target="_blank" rel="noopener">${icon('wa',14)} Ingatkan via WA</a>`:(!isKepsek()&&pct<100)?'<span class="muted sm">No. HP belum diisi</span>':''}</td></tr>`};
     }).sort((a,b)=>a.pct-b.pct);
     body=`<div class="panel"><div class="tc-h"><b>Guru mata pelajaran</b><span class="pill pill-red">${rows.filter(r=>r.pct<35).length} perlu diingatkan</span></div>
       <div class="tablewrap"><table class="tbl-v2"><thead><tr><th>Guru</th><th>Kemajuan (CP/TP, nilai, deskripsi)</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r=>r.html).join('')||'<tr><td colspan="4" class="empty-state">Belum ada data.</td></tr>'}</tbody></table></div></div>`;
@@ -8252,7 +8276,7 @@ async function renderPantau(){
   el.innerHTML=`<div class="home-head"><div><h1 class="hello">Pantau Kelengkapan</h1><p class="muted">Siapa yang sudah selesai dan siapa yang perlu diingatkan · ${yearSemLabel()}</p></div>
     <div class="hh-act">${yearSemSwitcher()}<div class="seg">${[['guru','Per guru'],['kelas','Per kelas'],['mapel','Per mapel']].map(([k,l])=>`<button type="button" data-mode="${k}" class="${mode===k?'on':''}">${l}</button>`).join('')}</div>
     <button type="button" class="btn btn-outline" id="pantau-refresh">${icon('repeat',15)} Muat ulang</button></div></div>${body}
-    <div class="helptext">Kemajuan = CP &amp; TP (10%) + tautan TP (10%) + nilai terisi (60%) + deskripsi tersimpan (20%). Tombol WA membuka WhatsApp dengan pesan pengingat yang sudah terisi; nomor diambil dari Profil Saya guru.</div>`;
+    <div class="helptext">Kemajuan = CP &amp; TP (10%) + tautan TP (10%) + nilai terisi (60%) + deskripsi tersimpan (20%). ${isKepsek()?'Halaman ini hanya untuk memantau.':'Tombol WA membuka WhatsApp dengan pesan pengingat yang sudah terisi; nomor diambil dari Profil Saya guru.'} ${progTimeText()}</div>`;
   bindYearSem();
   el.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click', ()=>{ state.pantauMode=b.dataset.mode; renderPantau(); }));
   document.getElementById('pantau-refresh').addEventListener('click', ()=>{ invalidateProgress(); renderPantau(); });
@@ -8289,7 +8313,7 @@ function render(){
     document.getElementById('ctx-retry').addEventListener('click',()=>{ state.loadedCtxKey=null; state.ctxError=null; render(); });
     return;
   }
-  if(!isAdmin && (!state.classes.length || !state.subjects.length) && !(['kehadiran','kokurikuler','ekskul','prestasi','catatan_wali','status_rapor','rapor_siswa','leger','kenaikan_kelas','mapel_pilihan','serah_terima'].includes(state.currentPage) && myHomeroomClassIds().length>0)){
+  if(!isAdmin && (!state.classes.length || !state.subjects.length) && !(['dashboard','kehadiran','kokurikuler','ekskul','prestasi','catatan_wali','status_rapor','rapor_siswa','leger','kenaikan_kelas','mapel_pilihan','serah_terima'].includes(state.currentPage) && myHomeroomClassIds().length>0)){
     const y=(state.academicYears.find(v=>v.id===state.activeAcademicYearId)||{}).name||'-';
     document.getElementById('content').innerHTML=`<div class="panel"><div class="empty-state"><div class="big">⏳</div>Belum ada assignment Guru untuk Tahun Pelajaran ${escapeHtml(y)} · Semester ${escapeHtml(state.semester)}.<br><span class="muted">Silakan hubungi Admin untuk membuat penugasan Guru.</span></div></div>`;
     return;
