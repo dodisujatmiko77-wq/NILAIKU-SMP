@@ -288,6 +288,26 @@
   .helptext{font-size:12.5px; color:var(--ink-soft); line-height:1.5; margin:6px 0 14px;}
   .flow-note{background:var(--orange-100); border:1px solid var(--orange-600); color:var(--orange-600); border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:14px;}
   .success-note{background:var(--green-100); border:1px solid var(--green-600); color:var(--green-600); border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:14px;}
+  /* v1.83: jendela proses Impor Nilai */
+  .imp-file{font-size:13.5px; margin:-4px 0 12px; overflow-wrap:anywhere;}
+  .imp-steps{list-style:none; margin:0 0 12px; padding:0; display:grid; gap:6px;}
+  .imp-steps li{display:flex; align-items:center; gap:10px; font-size:14px; color:var(--ink-faint); flex-wrap:wrap;}
+  .imp-steps .imp-ic{flex:none; width:22px; height:22px; border-radius:50%; border:2px solid var(--border); display:inline-grid; place-items:center; font-size:12px; font-weight:800; box-sizing:border-box;}
+  .imp-steps li.imp-run{color:var(--ink); font-weight:700;}
+  .imp-steps li.imp-run .imp-ic{border-color:var(--blue-600); border-top-color:transparent; animation:impspin .8s linear infinite;}
+  .imp-steps li.imp-done{color:var(--ink);}
+  .imp-steps li.imp-done .imp-ic{background:var(--green-600); border-color:var(--green-600); color:#fff;}
+  .imp-steps li.imp-done .imp-ic::after{content:'✓';}
+  .imp-steps li.imp-err{color:var(--red-600,#C0392B); font-weight:700;}
+  .imp-steps li.imp-err .imp-ic{background:var(--red-600,#C0392B); border-color:var(--red-600,#C0392B); color:#fff;}
+  .imp-steps li.imp-err .imp-ic::after{content:'!';}
+  .imp-sub{font-weight:500; color:var(--ink-soft);}
+  @keyframes impspin{to{transform:rotate(360deg);}}
+  .imp-bar{height:12px; background:var(--blue-100); border-radius:99px; overflow:hidden; margin:4px 0 6px;}
+  .imp-bar>div{height:100%; width:0; background:var(--blue-600); border-radius:99px; transition:width .2s;}
+  .imp-now{font-size:12.5px; color:var(--ink-soft); min-height:18px; overflow-wrap:anywhere;}
+  .imp-notes{margin-top:10px; font-size:13px;} .imp-notes ul{max-height:220px; overflow:auto; margin:4px 0 0; padding-left:18px;}
+  #input-table input.imp-new{background:var(--green-100); border-color:var(--green-600); transition:background 1s;}
   .info-note{background:var(--blue-100); border:1px solid var(--blue-700); color:var(--blue-700); border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:14px;}
   .kktp-grid input{width:76px;}
   .kktp-grid td,.kktp-grid th{text-align:center;}
@@ -566,7 +586,7 @@ function openModal(html, onMount){
   if(onMount) onMount(document.getElementById('modal-box'));
 }
 function closeModal(){ document.getElementById('modal-overlay').classList.remove('show'); document.getElementById('modal-box').classList.remove('modal-wide'); }
-document.getElementById('modal-overlay').addEventListener('click', e=>{ if(e.target.id==='modal-overlay') closeModal(); });
+document.getElementById('modal-overlay').addEventListener('click', e=>{ if(e.target.id==='modal-overlay' && !window.__nkImportBusy) closeModal(); });
 
 /* ================= SUPABASE CONNECTION ================= */
 // Supabase dikonfigurasi langsung di dalam file HTML ini. Gunakan hanya anon public key,
@@ -3038,6 +3058,7 @@ function openGradeComponentEditor(existing){
 }
 
 /* ================= PAGE: INPUT NILAI ================= */
+function isXlsxName(n){ return /\.xlsx$/i.test(String(n||'')); }
 // v1.81: hitung posisi kolom tetap (No/NIS/Nama) dan tinggi baris judul pertama.
 function layoutScoreGrid(){
   const wrap=document.getElementById('score-wrap'); if(!wrap) return;
@@ -3322,10 +3343,40 @@ function renderInput(){
       const file=e.target.files[0]; e.target.value=''; if(!file) return;
       if(!canEditScores()){ toast('Periode nilai sedang terkunci. Impor dibatalkan.','err'); return; }
       const problems=[];
-      const report=(saved, same)=>openModal(`<h3>Impor Nilai</h3>
-        <div class="${problems.length||!(saved+same)?'flow-note':'success-note'}"><strong>${saved}</strong> nilai tersimpan${same?`, <strong>${same}</strong> sama dengan sebelumnya`:''}${problems.length?`, <strong>${problems.length}</strong> catatan di bawah`:''}.</div>
-        ${problems.length?`<ul style="max-height:260px;overflow:auto;margin-top:8px;">${problems.slice(0,200).map(x=>`<li>${escapeHtml(x)}</li>`).join('')}${problems.length>200?`<li>… dan ${problems.length-200} lagi</li>`:''}</ul>`:''}
-        <div class="modal-foot"><button class="btn btn-primary" id="csv-ok">Tutup</button></div>`, box=>box.querySelector('#csv-ok').addEventListener('click',closeModal));
+      // v1.83: jendela proses impor bertahap (baca → periksa → simpan → selesai) dengan batang kemajuan,
+      // agar guru melihat apa yang sedang terjadi. Jendela tidak bisa ditutup selama nilai disimpan.
+      const ctxLabel=`${className(state.activeClassId)} · ${subjectName(state.activeSubjectId)}`;
+      openModal(`<h3>Impor Nilai</h3>
+        <div class="imp-file">📄 <strong>${escapeHtml(file.name)}</strong><span class="muted"> → ${escapeHtml(ctxLabel)}</span></div>
+        <ol class="imp-steps">
+          <li data-imp-step="1"><span class="imp-ic"></span>Membaca file</li>
+          <li data-imp-step="2"><span class="imp-ic"></span>Memeriksa isi file<span class="imp-sub" data-imp-sub="2"></span></li>
+          <li data-imp-step="3"><span class="imp-ic"></span>Menyimpan nilai<span class="imp-sub" data-imp-sub="3"></span></li>
+          <li data-imp-step="4"><span class="imp-ic"></span>Selesai</li>
+        </ol>
+        <div class="imp-bar" id="imp-bar" hidden><div id="imp-bar-fill"></div></div>
+        <div class="imp-now" id="imp-now"></div>
+        <div id="imp-result"></div>
+        <div class="modal-foot"><button class="btn btn-primary" id="imp-close" disabled>Mohon tunggu…</button></div>`,
+        box=>{ box.classList.add('modal-wide'); box.querySelector('#imp-close').addEventListener('click',()=>{ if(!window.__nkImportBusy) closeModal(); }); });
+      const $=id=>document.getElementById(id);
+      const step=(n,st)=>{ const li=document.querySelector(`[data-imp-step="${n}"]`); if(li) li.className='imp-'+st; };
+      const sub=(n,t)=>{ const el=document.querySelector(`[data-imp-sub="${n}"]`); if(el) el.textContent=t?` — ${t}`:''; };
+      const now=t=>{ const el=$('imp-now'); if(el) el.textContent=t||''; };
+      const unload=ev=>{ ev.preventDefault(); ev.returnValue=''; };
+      const busy=on=>{ window.__nkImportBusy=on; if(on) window.addEventListener('beforeunload',unload); else window.removeEventListener('beforeunload',unload);
+        const b=$('imp-close'); if(b){ b.disabled=on; b.textContent=on?'Mohon tunggu…':'Tutup'; } };
+      const finish=html=>{ busy(false); const el=$('imp-result'); if(el) el.innerHTML=html; now(''); };
+      const fail=(n,msg)=>{ step(n,'err'); finish(`<div class="flow-note" style="margin:10px 0 0;">${msg}<br>Tidak ada nilai yang disimpan.</div>`); };
+      busy(true); step(1,'run'); now(isXlsxName(file.name)?'Membuka file Excel…':'Membuka file CSV…');
+      const report=(saved, same, rowsTotal)=>{
+        [1,2,3].forEach(n=>{ const li=document.querySelector(`[data-imp-step="${n}"]`); if(li && !/err/.test(li.className)) step(n,'done'); });
+        step(4,'done');
+        const failed=problems.filter(x=>/gagal disimpan/.test(x)).length;
+        finish(`<div class="${failed||!(saved+same)?'flow-note':'success-note'}" style="margin:10px 0 0;"><strong>${saved}</strong> nilai tersimpan${same?`, <strong>${same}</strong> sama dengan sebelumnya (tidak diubah)`:''}${problems.length?`, <strong>${problems.length}</strong> catatan di bawah`:''}.${saved?' Kotak yang baru terisi ditandai <strong>hijau</strong> di tabel.':''}</div>
+          ${problems.length?`<div class="imp-notes"><strong>Catatan:</strong><ul>${problems.slice(0,200).map(x=>`<li>${escapeHtml(x)}</li>`).join('')}${problems.length>200?`<li>… dan ${problems.length-200} lagi</li>`:''}</ul></div>`:''}`);
+        const bar=$('imp-bar'); if(bar && rowsTotal===0) bar.hidden=true;
+      };
       // 1. Baca file menjadi tabel (baris × kolom). Nomor baris = nomor baris di Excel.
       let table=[], meta=null, isXlsx=/\.xlsx$/i.test(file.name);
       try{
@@ -3338,16 +3389,17 @@ function renderInput(){
         } else {
           table=parseCsvText(await file.text());
         }
-      }catch(err){ toast('Gagal membaca file: '+errMsg(err),'err'); return; }
+      }catch(err){ fail(1,'Gagal membaca file: '+escapeHtml(errMsg(err))+'. Pastikan file berformat Excel (.xlsx) atau CSV dan tidak sedang rusak.'); return; }
+      step(1,'done'); step(2,'run'); now('Mencocokkan NIS siswa dan kolom nilai…');
       // 2. Template milik kelas–mapel lain? Tolak sebelum menyimpan apa pun.
       if(meta && meta.app==='NilaiKu' && (meta.class_id!==state.activeClassId || meta.subject_id!==state.activeSubjectId || meta.year!==state.activeAcademicYearId || meta.semester!==state.semester)){
         const yn=(state.academicYears.find(y=>y.id===meta.year)||{}).name||'';
-        openModal(`<h3>Template untuk kelas lain</h3><div class="flow-note">File ini adalah template <strong>${escapeHtml(className(meta.class_id))} · ${escapeHtml(subjectName(meta.subject_id))}</strong> (${escapeHtml(yn)} Semester ${escapeHtml(meta.semester||'')}), sedangkan yang sedang dibuka <strong>${escapeHtml(className(state.activeClassId))} · ${escapeHtml(subjectName(state.activeSubjectId))}</strong> (${escapeHtml(yearNameNow())} Semester ${escapeHtml(state.semester)}).<br><br>Pilih kelas, mapel, dan semester yang sesuai di bilah atas, lalu impor lagi. Tidak ada nilai yang disimpan.</div><div class="modal-foot"><button class="btn btn-primary" id="csv-ok">Tutup</button></div>`, box=>box.querySelector('#csv-ok').addEventListener('click',closeModal));
+        fail(2,`<strong>Template untuk kelas lain.</strong> File ini adalah template <strong>${escapeHtml(className(meta.class_id))} · ${escapeHtml(subjectName(meta.subject_id))}</strong> (${escapeHtml(yn)} Semester ${escapeHtml(meta.semester||'')}), sedangkan yang sedang dibuka <strong>${escapeHtml(ctxLabel)}</strong> (${escapeHtml(yearNameNow())} Semester ${escapeHtml(state.semester)}).<br>Pilih kelas, mapel, dan semester yang sesuai di bilah atas, lalu impor lagi.`);
         return;
       }
       // 3. Baris judul = baris yang memuat "NIS".
       const hi=table.findIndex(r=>(r||[]).some(c=>String(c??'').trim().toUpperCase()==='NIS'));
-      if(hi<0){ toast('Kolom NIS tidak ditemukan. Gunakan Template Excel atau CSV dari tombol ⬇.','err'); return; }
+      if(hi<0){ fail(2,'Kolom <strong>NIS</strong> tidak ditemukan. Gunakan Template Excel atau CSV dari tombol ⬇ di menu Input Nilai.'); return; }
       const header=table[hi].map(h=>String(h??'').trim().toUpperCase());
       const nisIndex=header.indexOf('NIS');
       const all=tplCols();
@@ -3358,12 +3410,12 @@ function renderInput(){
       } else {
         usable=all.map(c=>({...c, idx:header.indexOf(String(c.name).trim().toUpperCase())})).filter(c=>c.idx>-1);
       }
-      if(!usable.length){ toast('Tidak ada judul kolom yang sama dengan nama kolom nilai (mis. '+all.slice(0,3).map(c=>c.name).join(', ')+'). Unduh template terbaru.','err'); return; }
+      if(!usable.length){ fail(2,'Tidak ada judul kolom yang sama dengan nama kolom nilai (mis. '+escapeHtml(all.slice(0,3).map(c=>c.name).join(', '))+'). Unduh template terbaru.'); return; }
       // 4. Cocokkan siswa: hanya siswa kelas–mapel ini; NIS yang kehilangan angka 0 di depan tetap dikenali.
       const list=studentsInActiveSubject();
       const byNis=new Map(list.map(st=>[String(st.nis).trim(), st]));
       const byNisNum=new Map(list.map(st=>[String(st.nis).trim().replace(/^0+/,''), st]));
-      const rows=[]; let same=0;
+      const rows=[]; let same=0; const stuSeen=new Set();
       table.forEach((r,ri)=>{
         if(ri<=hi || !r) return;
         const ln=ri+1;
@@ -3371,6 +3423,7 @@ function renderInput(){
         if(!nis) return;
         const stu=byNis.get(nis)||byNisNum.get(nis.replace(/^0+/,''));
         if(!stu){ problems.push(`Baris ${ln}: NIS ${nis} bukan siswa ${className(state.activeClassId)} · ${subjectName(state.activeSubjectId)} — dilewati.`); return; }
+        stuSeen.add(stu.id);
         usable.forEach(c=>{
           const cell=r[c.idx];
           if(cell===undefined || cell===null || String(cell).trim()==='') return;
@@ -3382,12 +3435,16 @@ function renderInput(){
           rows.push({c, stu, value:n, ln});
         });
       });
-      if(!rows.length){ report(0, same); return; }
+      sub(2,`${stuSeen.size} siswa, ${usable.length} kolom nilai; ${rows.length} nilai baru/berubah${same?`, ${same} sama`:''}`);
+      step(2,'done');
+      if(!rows.length){ sub(3,'tidak ada nilai yang perlu disimpan'); report(0, same, 0); return; }
       // 5. Simpan: cari lalu update/insert per nilai (tidak bergantung pada inferensi ON CONFLICT PostgREST).
+      step(3,'run'); $('imp-bar').hidden=false;
       const base={academic_year_id:state.activeAcademicYearId, semester:state.semester, class_id:state.activeClassId, subject_id:state.activeSubjectId};
-      let saved=0;
-      for(const r of rows){
-        if(saved%25===0) toast(`Mengimpor nilai… ${saved} / ${rows.length}`);
+      let saved=0, done=0; const savedKeys=[];
+      const tick=r=>{ done++; const pct=Math.round(100*done/rows.length); const f=$('imp-bar-fill'); if(f) f.style.width=pct+'%';
+        sub(3,`${done} / ${rows.length} (${pct}%)`); if(r) now(`Menyimpan: ${r.stu.name} — ${r.c.name} = ${String(r.value).replace('.',',')}`); };
+      const saveOne=async r=>{
         const found=await sb.from('scores').select('id').match({...base, student_id:r.stu.id, ...r.c.match}).maybeSingle();
         let err=found.error;
         if(!err){
@@ -3396,10 +3453,18 @@ function renderInput(){
             : await sb.from('scores').insert({...base, student_id:r.stu.id, ...r.c.extra, value:r.value});
           err=res.error;
         }
-        if(err) problems.push(`Baris ${r.ln} (${r.stu.name}), ${r.c.name}: gagal disimpan — ${errMsg(err)}`); else saved++;
-      }
+        if(err) problems.push(`Baris ${r.ln} (${r.stu.name}), ${r.c.name}: gagal disimpan — ${errMsg(err)}`); else { saved++; savedKeys.push({stu:r.stu.id, key:r.c.key}); }
+        tick(r);
+      };
+      // 3 penyimpanan berjalan bersamaan agar lebih cepat; setiap nilai berdiri sendiri (siswa × kolom berbeda).
+      let next=0;
+      await Promise.all([0,1,2].map(async()=>{ while(next<rows.length){ const r=rows[next++]; await saveOne(r); } }));
+      now('Memuat ulang tabel nilai…');
       await loadContextDataQuiet(); draw();
-      report(saved, same);
+      // Tandai kotak yang baru tersimpan di tabel.
+      savedKeys.forEach(({stu,key})=>{ const inp=document.querySelector(`#input-table input[data-stu="${stu}"][data-item="${key}"], #input-table input[data-stu="${stu}"][data-comp="${key}"]`); if(inp) inp.classList.add('imp-new'); });
+      setTimeout(()=>document.querySelectorAll('#input-table input.imp-new').forEach(x=>x.classList.remove('imp-new')), 15000);
+      report(saved, same, rows.length);
     });
   }
   draw();
@@ -7461,7 +7526,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.82</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">1.83</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
