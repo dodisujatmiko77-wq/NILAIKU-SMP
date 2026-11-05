@@ -7640,7 +7640,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.1</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
@@ -7789,7 +7789,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0';
+const APP_VERSION='2.0.1';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -7937,8 +7937,6 @@ function flowStatus(){
   const tps=(state.learningObjectives||[]).filter(t=>!isArchived(t) && cps.some(c=>c.id===t.learning_outcome_id));
   const items=state.gradeComponentItems||[];
   const linked=items.filter(i=>i.learning_objective_id).length;
-  const compName=id=>((state.gradeComponents||[]).find(c=>c.id===id)||{}).name||'';
-  const unlinkedSlm=items.filter(i=>!i.learning_objective_id && !/akhir|\bsas\b|\bsat\b|\bpas\b|\bpat\b/i.test(compName(i.grade_component_id)+' '+i.name)).length;
   const list=studentsInActiveSubject();
   const ids=new Set(list.map(s=>s.id)), itemIds=new Set(items.map(i=>i.id));
   const filled=new Set(state.scoresRows.filter(r=>ids.has(r.student_id) && itemIds.has(r.grade_component_item_id)).map(r=>r.student_id+'|'+r.grade_component_item_id)).size;
@@ -7947,7 +7945,7 @@ function flowStatus(){
   const desc=state.descriptionsRows.filter(r=>ids.has(r.student_id) && String(r.text||'').trim()).length;
   return [
     {page:'cp_tp', label:'CP & TP', sub:`${tps.length} TP`, done:tps.length>0},
-    {page:'cp_tp', label:'Tautan TP', sub:unlinkedSlm?`${unlinkedSlm} kolom SLM belum`:`${linked}/${items.length} kolom`, done:linked>0 && !unlinkedSlm},
+    {page:'cp_tp', label:'Tautan TP', sub:`${linked}/${items.length} kolom`, done:linked>0, anchor:'tautan'},
     {page:'input', label:'Input Nilai', sub:`${filled}/${expected} terisi`, done:expected>0 && filled>=expected},
     {page:'akhir', label:'Nilai Akhir', sub:`${finals}/${list.length} siswa`, done:list.length>0 && finals>=list.length},
     {page:'deskripsi', label:'Deskripsi', sub:`${desc}/${list.length} tersimpan`, done:list.length>0 && desc>=list.length},
@@ -8230,11 +8228,11 @@ async function renderPantau(){
       const sub=[...new Set(list.map(x=>subjectShort(x.subjectName)))].join(', ')+' · '+[...new Set(list.map(x=>x.className))].sort((a,b)=>classOrder({name:a},{name:b})).join(', ');
       const status=pct>=100?'<span class="pill pill-green">Selesai</span>':pct>=85?'<span class="pill pill-blue">Hampir selesai</span>':pct>=35?'<span class="pill pill-orange">Berjalan</span>':'<span class="pill pill-red">Perlu diingatkan</span>';
       const pending=list.filter(x=>x.next).map(x=>`${x.subjectName} ${x.className}: ${x.next.label.toLowerCase()}`);
-      const msg=`Assalamualaikum Bapak/Ibu ${p.name||''}\n\nPengingat dari Admin NilaiKu SMP (${yearSemLabel().replace(/&amp;/g,'&')}), pekerjaan yang belum selesai:\n- ${pending.join('\n- ')}\n\nTerima kasih.`;
-      const wa=!isKepsek() && pct<100 && p.phone ? waLink(p.phone, msg) : '';
+      const msg=`Assalamualaikum ${p.name||''}. Pengingat dari Admin NilaiKu SMP untuk ${yearSemLabel().replace(/&amp;/g,'&')}:\n- ${pending.join('\n- ')}\nTerima kasih.`;
+      const wa=pct<100 && p.phone ? waLink(p.phone, msg) : '';
       return {pct, html:`<tr><td><div class="who"><span class="av2" style="background:${avatarColor(p.name)}">${escapeHtml(userInitials(p.name||'?'))}</span><div><b>${escapeHtml(p.name||'-')}</b><div class="muted sm">${escapeHtml(sub)}</div></div></div></td>
         <td style="min-width:170px"><div class="pb-row">${progBar(pct)}<b>${pct}%</b></div></td><td>${status}</td>
-        <td style="text-align:right;white-space:nowrap">${wa?`<a class="btn btn-outline btn-sm" href="${wa}" target="_blank" rel="noopener">${icon('wa',14)} Ingatkan via WA</a>`:(!isKepsek()&&pct<100)?'<span class="muted sm">No. HP belum diisi</span>':''}</td></tr>`};
+        <td style="text-align:right;white-space:nowrap">${wa?`<a class="btn btn-outline btn-sm" href="${wa}" target="_blank" rel="noopener">${icon('wa',14)} Ingatkan via WA</a>`:pct<100?'<span class="muted sm">No. HP belum diisi</span>':''}</td></tr>`};
     }).sort((a,b)=>a.pct-b.pct);
     body=`<div class="panel"><div class="tc-h"><b>Guru mata pelajaran</b><span class="pill pill-red">${rows.filter(r=>r.pct<35).length} perlu diingatkan</span></div>
       <div class="tablewrap"><table class="tbl-v2"><thead><tr><th>Guru</th><th>Kemajuan (CP/TP, nilai, deskripsi)</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r=>r.html).join('')||'<tr><td colspan="4" class="empty-state">Belum ada data.</td></tr>'}</tbody></table></div></div>`;
