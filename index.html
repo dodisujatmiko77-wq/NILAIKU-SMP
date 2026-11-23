@@ -7200,10 +7200,27 @@ function renderCPTP(){
   document.getElementById('add-cp').addEventListener('click', ()=>openCPModal());
   drawCPList();
   document.getElementById('content').insertAdjacentHTML('beforeend', `<div class="panel" id="tplink-panel"></div>`);
+  syncTpLinkClass(tpLinkClassList()); // v2.0.7: tentukan kelas aktif dulu agar alur kerja & panel tautan sama
   drawTPLinkPanel();
   renderCptpFlow();
 }
 
+// v2.0.7: daftar kelas panel Tautkan TP (guru: kelas yang diajar untuk mapel ini; Admin: semua kelas aktif), disaring Tingkat.
+function tpLinkClassList(){
+  const subjectId=state.activeSubjectId, yearId=state.activeAcademicYearId, semester=state.semester;
+  const classIds=effectiveCanEdit() ? activeOnly(state.allClasses).map(c=>c.id)
+    : [...new Set(state.teacherAssignments.filter(a=>a.academic_year_id===yearId && a.semester===semester && a.subject_id===subjectId).map(a=>a.class_id))];
+  return state.allClasses.filter(c=>classIds.includes(c.id) && (!state.cptpGrade || gradeLevelOfClass(c.id)===state.cptpGrade));
+}
+// v2.0.7: kelas panel Tautkan TP disamakan dengan kelas aktif (alur kerja). Bila kelas aktif tidak ada di daftar
+// (mis. Tingkat diganti), kelas pertama di daftar menjadi kelas aktif juga.
+function syncTpLinkClass(classes){
+  if(!classes.length){ state.tpLinkClassId=null; return false; }
+  const id=classes.some(c=>c.id===state.activeClassId) ? state.activeClassId : classes[0].id;
+  state.tpLinkClassId=id;
+  if(state.activeClassId!==id){ state.activeClassId=id; savePrefs(); return true; }
+  return false;
+}
 // Panel "Tautkan Item ke TP" untuk guru mapel & Admin. Konteks: Tahun Pelajaran + Semester aktif,
 // kelas yang diajar (guru) atau semua kelas aktif (Admin), mapel yang dipilih di atas.
 async function drawTPLinkPanel(){
@@ -7211,18 +7228,17 @@ async function drawTPLinkPanel(){
   const subjectId=state.activeSubjectId, yearId=state.activeAcademicYearId, semester=state.semester;
   const isAdmin=effectiveCanEdit();
   const yearName=(state.academicYears.find(y=>y.id===yearId)||{}).name||'-';
-  const classIds=isAdmin ? activeOnly(state.allClasses).map(c=>c.id)
-    : [...new Set(state.teacherAssignments.filter(a=>a.academic_year_id===yearId && a.semester===semester && a.subject_id===subjectId).map(a=>a.class_id))];
-  const classes=state.allClasses.filter(c=>classIds.includes(c.id) && (!state.cptpGrade || gradeLevelOfClass(c.id)===state.cptpGrade));
-  if(!state.tpLinkClassId || !classes.some(c=>c.id===state.tpLinkClassId)) state.tpLinkClassId=classes[0]?classes[0].id:null;
+  const classes=tpLinkClassList();
+  syncTpLinkClass(classes);
   const head=`<h2>Tautkan Item Penilaian ke Tujuan Pembelajaran</h2>
     <div class="helptext">Pilih TP yang diukur oleh setiap item (mis. UH 1 → TP 1). Satu TP boleh dipakai beberapa item; item yang mencakup banyak TP (mis. Sumatif Akhir Semester) dibiarkan tidak ditautkan. Tautan dipakai untuk Capaian Kompetensi otomatis, ketuntasan per TP, dan opsi Persentase TP. Konteks: <strong>${escapeHtml(yearName)} · ${escapeHtml(semester)}</strong> (ubah di menu lain melalui pilihan Tahun Pelajaran/Semester).</div>`;
   if(!subjectId){ el.innerHTML=head+'<div class="empty-state">Pilih mata pelajaran terlebih dahulu.</div>'; return; }
   if(!classes.length){ el.innerHTML=head+`<div class="empty-state">${isAdmin?'Belum ada kelas'+(state.cptpGrade?' tingkat '+escapeHtml(state.cptpGrade):'')+'.':'Anda tidak memiliki assignment mapel ini'+(state.cptpGrade?' di kelas '+escapeHtml(state.cptpGrade):'')+' pada tahun pelajaran & semester aktif.'}</div>`; return; }
   el.innerHTML=head+`
-    <div class="field" style="max-width:260px;"><label>Kelas</label><select id="tpl-kelas">${classes.map(c=>`<option value="${c.id}" ${c.id===state.tpLinkClassId?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}</select></div>
+    <div class="field" style="max-width:260px;"><label>Kelas <span class="muted sm" style="font-weight:400">(sama dengan alur kerja di atas)</span></label><select id="tpl-kelas">${classes.map(c=>`<option value="${c.id}" ${c.id===state.tpLinkClassId?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}</select></div>
     <div id="tpl-body"><div class="empty-state">Memuat item penilaian...</div></div>`;
-  el.querySelector('#tpl-kelas').addEventListener('change', e=>{ state.tpLinkClassId=e.target.value; drawTPLinkPanel(); });
+  // v2.0.7: kelas panel tautan = kelas aktif alur kerja; mengganti di sini juga mengganti kelas alur kerja.
+  el.querySelector('#tpl-kelas').addEventListener('change', e=>{ state.tpLinkClassId=e.target.value; state.activeClassId=e.target.value; savePrefs(); drawTPLinkPanel(); renderCptpFlow(); });
   const classId=state.tpLinkClassId;
   const {data:gp,error:gpErr}=await sb.from('grade_periods').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('class_id',classId).eq('subject_id',subjectId).maybeSingle();
   const body=document.getElementById('tpl-body');
@@ -7654,7 +7670,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.6</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.7</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
@@ -7803,7 +7819,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.6';
+const APP_VERSION='2.0.7';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
