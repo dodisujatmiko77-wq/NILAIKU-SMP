@@ -7670,7 +7670,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.7</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.8</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
@@ -7819,7 +7819,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.7';
+const APP_VERSION='2.0.8';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -8106,7 +8106,10 @@ async function loadProgress(force){
       else if(filled<expected) next={label:`Isi nilai (${expected-filled} kotak kosong)`, page:'input'};
       else if(desc<studs.length) next={label:`Simpan deskripsi (${studs.length-desc} siswa)`, page:'deskripsi'};
       const teachers=asg.filter(a=>a.class_id===cid && a.subject_id===sid).map(a=>a.teacher_id);
-      pairs.push({classId:cid, subjectId:sid, className:cls.name, subjectName:sub.name, grade, period:per, students:studs.length, items:its.length,
+      // v2.0.8: tanpa guru, tanpa data, dan tanpa siswa peserta (mis. mapel agama lain di kelas yang tidak punya
+      // siswa beragama itu, dibuka lewat Buka Periode Massal) → dianggap tidak diajarkan, tidak dihitung sama sekali.
+      if(!teachers.length && !rows.length && !desc && !studs.length) return;
+      pairs.push({classId:cid, subjectId:sid, className:cls.name, subjectName:subjectDisplayName(sub), grade, period:per, students:studs.length, items:its.length,
         filled, expected, linked, tpLeft, tpCount, used:used.length, desc, pct:Math.min(100,pct), next, teachers,
         orphan:!teachers.length && !rows.length && !desc}); // v2.0.5: tanpa guru pengampu & tanpa data → tidak dihitung
     });
@@ -8238,7 +8241,17 @@ function heatCell(x){
   const c=p>=100?'hc-4':p>=75?'hc-3':p>=50?'hc-2':p>=25?'hc-1':'hc-0';
   return `<td><button type="button" class="hc ${c}" data-pair="${x.classId}|${x.subjectId}" title="${escapeHtml(x.className+' · '+x.subjectName)}: ${x.filled}/${x.expected} nilai, deskripsi ${x.desc}/${x.students}">${p}%</button></td>`;
 }
+// v2.0.8: nama mapel untuk tampilan pemantauan; mapel agama diberi nama agamanya bila belum tertulis di nama
+// (mis. beberapa mapel bernama sama "Pendidikan Agama dan Budi Pekerti" untuk agama berbeda).
+function subjectDisplayName(sub){
+  if(!sub) return '';
+  const n=String(sub.name||'');
+  if(sub.participation==='AGAMA' && sub.religion && !n.toLowerCase().includes(String(sub.religion).toLowerCase())) return n+' ('+sub.religion+')';
+  return n;
+}
 function subjectShort(n){
+  const sfx=String(n).match(/^(.*\S)\s+\(([^()]+)\)$/);
+  if(sfx) return subjectShort(sfx[1])+' ('+sfx[2]+')';
   const m={'Pendidikan Agama Islam dan Budi Pekerti':'PAI','Pendidikan Pancasila':'PPKn','Bahasa Indonesia':'B.Ind','Matematika':'MTK','Ilmu Pengetahuan Alam':'IPA','Ilmu Pengetahuan Sosial':'IPS','Bahasa Inggris':'B.Ing','Pendidikan Jasmani, Olahraga, dan Kesehatan':'PJOK','Informatika':'Inf','Seni Budaya dan Prakarya':'SBdP','Bahasa Lampung':'B.Lpg'};
   if(m[n]) return m[n];
   const w=String(n).split(/\s+/).filter(x=>!/^(dan|dan,)$/i.test(x));
@@ -8273,7 +8286,7 @@ async function renderAdminHome(){
   if(!kepsek && P.issueKnown && !P.issueDate) actions.unshift(`<div class="act-row"><span class="st st-warn">!</span><div>Tanggal penerbitan rapor ${yearSemLabel()} belum diatur<div class="muted sm">Dipakai untuk hitung mundur pembagian rapor di Beranda guru</div></div><button type="button" class="btn btn-outline btn-sm" data-go="pengaturan">Atur tanggal</button></div>`);
   if(!actions.length) actions.push('<div class="act-row"><span class="st st-ok">'+icon('check',12)+'</span><div>Tidak ada yang perlu ditindaklanjuti.</div></div>');
   const map=new Map(P.pairs.map(x=>[x.classId+'|'+x.subjectId,x]));
-  const heat=`<div class="tablewrap"><table class="heat"><thead><tr><th class="l">Kelas</th>${subs.map(s=>`<th title="${escapeHtml(s.name)}">${escapeHtml(subjectShort(s.name))}</th>`).join('')}</tr></thead><tbody>
+  const heat=`<div class="tablewrap"><table class="heat"><thead><tr><th class="l">Kelas</th>${subs.map(s=>`<th title="${escapeHtml(subjectDisplayName(s))}">${escapeHtml(subjectShort(subjectDisplayName(s)))}</th>`).join('')}</tr></thead><tbody>
     ${cls.map(c=>`<tr><td class="l">${escapeHtml(c.name)}</td>${subs.map(s=>heatCell(map.get(c.id+'|'+s.id))).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="legend"><span><i class="hc-4"></i>Lengkap</span><span><i class="hc-3"></i>75–99%</span><span><i class="hc-2"></i>50–74%</span><span><i class="hc-1"></i>25–49%</span><span><i class="hc-0"></i>&lt; 25%</span><span><i class="hc-x"></i>tidak diajarkan / belum ada guru</span></div>`;
   const deg=v=>Math.round(360*v/(rep.n||1));
@@ -8350,7 +8363,7 @@ async function renderPantau(){
     const subs=activeOnly(state.allSubjects).filter(s=>pairs.some(x=>x.subjectId===s.id));
     body=`<div class="panel"><div class="tablewrap"><table class="tbl-v2"><thead><tr><th>Mata pelajaran</th><th>Kelas lengkap</th><th>Nilai terisi</th><th>Deskripsi</th></tr></thead><tbody>${subs.map(s=>{
       const list=pairs.filter(x=>x.subjectId===s.id); const fs=fillSummary(list), d=list.reduce((a,x)=>a+x.desc,0), n=list.reduce((a,x)=>a+x.students,0);
-      return `<tr><td><b>${escapeHtml(s.name)}</b></td><td>${list.filter(x=>!x.next).length} / ${list.length}</td><td style="min-width:170px"><div class="pb-row">${progBar(fs.avg)}<b>${fs.avg}%</b></div><div class="muted sm">mulai dinilai ${fs.started}/${fs.n} kelas</div></td><td>${d} / ${n}</td></tr>`; }).join('')}</tbody></table></div></div>`;
+      return `<tr><td><b>${escapeHtml(subjectDisplayName(s))}</b></td><td>${list.filter(x=>!x.next).length} / ${list.length}</td><td style="min-width:170px"><div class="pb-row">${progBar(fs.avg)}<b>${fs.avg}%</b></div><div class="muted sm">mulai dinilai ${fs.started}/${fs.n} kelas</div></td><td>${d} / ${n}</td></tr>`; }).join('')}</tbody></table></div></div>`;
   }
   el.innerHTML=`<div class="home-head"><div><h1 class="hello">Pantau Kelengkapan</h1><p class="muted">Siapa yang sudah selesai dan siapa yang perlu diingatkan · ${yearSemLabel()}${countdownPill(P)}</p></div>
     <div class="hh-act">${yearSemSwitcher()}<div class="seg">${[['guru','Per guru'],['kelas','Per kelas'],['mapel','Per mapel']].map(([k,l])=>`<button type="button" data-mode="${k}" class="${mode===k?'on':''}">${l}</button>`).join('')}</div>
