@@ -652,8 +652,8 @@
 <script>
 /* ================= GENERIC HELPERS ================= */
 function clamp(n,a,b){ return Math.max(a,Math.min(b,n)); }
-function round1(n){ return Math.round(n*10)/10; }
-// v2.0.9: Nilai Akhir selalu bilangan bulat (tanpa koma), dibulatkan ke atas mulai .5 (84,5 → 85; 84,4 → 84).
+// v2.0.10: SEMUA nilai (Nilai Dasar, Konversi, rata-rata, statistik, KKTP, dan input) tampil/disimpan sebagai bilangan bulat;
+// sebelumnya hanya Nilai Akhir (v2.0.9). Pembulatan biasa: .5 ke atas (84,5 → 85; 84,4 → 84).
 // toFixed(6) dulu agar derau hitungan desimal (mis. 84.49999999) tidak mengubah hasil.
 function roundFinal(n){ const v=Number(n); return Number.isFinite(v)? Math.round(Number(v.toFixed(6))) : n; }
 // v1.70: setiap kotak kata sandi (masuk, daftar, atur ulang, ganti sandi) otomatis diberi tombol
@@ -1310,12 +1310,12 @@ const DESC_LEVEL_TEXT={
 function kktpExcellentFrom(kktp){ const k=Number(kktp)||0; return k+(100-k)/2; }
 function descLevel(score, kktp){
   const k=Number.isFinite(Number(kktp)) ? Number(kktp) : getCurrentKKM();
-  const v=round1(Number(score)||0);
+  const v=roundFinal(Number(score)||0);
   if(v>=kktpExcellentFrom(k)) return 'SB';
   if(v>=k) return 'B';
   return 'K';
 }
-// v2.0.9: template memakai Nilai Akhir bulat (sama dengan yang tampil); descLevel dipakai juga untuk rata-rata TP sehingga tetap 1 desimal.
+// v2.0.9: template memakai Nilai Akhir bulat (sama dengan yang tampil); descLevel dipakai juga untuk rata-rata TP (kini juga bulat, v2.0.10).
 function descTemplate(score, mapel, kktp){ return DESC_LEVEL_TEXT[descLevel(roundFinal(score), kktp)](mapel); }
 // Semua varian kalimat otomatis (untuk mengenali deskripsi otomatis lama yang tersimpan).
 function autoDescTemplates(mapel){ return Object.values(DESC_LEVEL_TEXT).map(f=>f(mapel)); }
@@ -2149,7 +2149,7 @@ function renderDashboardLama(){
   const currentKKM = getCurrentKKM();
   const enteredCount = graded.length;
   const avg = mean(finals), med = median(finals), mx = finals.length?Math.max(...finals):0, mn=finals.length?Math.min(...finals):0;
-  const shown = v => finals.length ? round1(v) : '–';
+  const shown = v => finals.length ? roundFinal(v) : '–';
   // Panduan 2025: ketercapaian per TP bila item sudah ditautkan; selain itu dari Nilai Akhir vs KKTP.
   const byTP = contextUsesTP();
   const tuntas = finals.length? Math.round(100*graded.filter(s=>{ const t=byTP?tpStatusFor(s.id):null; return t? t.achieved===t.total : getFinal(s.id)>=currentKKM; }).length/finals.length) : 0;
@@ -3210,16 +3210,16 @@ function renderInput(){
       const cols=dynamicMode
         ? itemColumns.map(({item})=>{
             const v=dynamicItemScoreValue(s.id,item.id);
-            return `<td><input type="number" min="0" max="100" data-stu="${s.id}" data-item="${item.id}" value="${v!==undefined?v:''}" ${editable?'':'disabled'}></td>`;
+            return `<td><input type="number" min="0" max="100" data-stu="${s.id}" data-item="${item.id}" value="${v!==undefined?roundFinal(v):''}" ${editable?'':'disabled'}></td>`;
           }).join('')
         : itemColumns.map(({legacy:c})=>{
             const v=scoreValue(s.id,c.id);
-            return `<td><input type="number" min="0" max="100" data-stu="${s.id}" data-comp="${c.id}" value="${v!==undefined?v:''}" ${editable?'':'disabled'}></td>`;
+            return `<td><input type="number" min="0" max="100" data-stu="${s.id}" data-comp="${c.id}" value="${v!==undefined?roundFinal(v):''}" ${editable?'':'disabled'}></td>`;
           }).join('');
       return `<tr>
         <td class="stk stk-0">${i+1}</td><td class="stk stk-1 col-nis">${escapeHtml(s.nis)}</td><td class="stk stk-2 col-name">${escapeHtml(s.name)}</td>
         ${cols}
-        <td data-base="${s.id}"><strong>${hasActiveScore(s.id)?round1(base):'-'}</strong></td>
+        <td data-base="${s.id}"><strong>${hasActiveScore(s.id)?roundFinal(base):'-'}</strong></td>
       </tr>`;
     }).join('');
     const tbody=document.getElementById('input-table');
@@ -3249,7 +3249,7 @@ function renderInput(){
       const value=e.target.value.trim();
       // v1.68: tolak isian yang tidak valid; nilai lama dikembalikan (dulu: 850 → 100, "8,5" → nilai terhapus).
       const restore=()=>{ const old=dynamicMode?dynamicItemScoreValue(stu,item):scoreValue(stu,comp); e.target.value=old!==undefined?old:''; };
-      if(e.target.validity && e.target.validity.badInput){ toast('Isian tidak valid. Ketik angka 0–100; untuk desimal pakai titik, contoh 85.5.','err'); restore(); return; }
+      if(e.target.validity && e.target.validity.badInput){ toast('Isian tidak valid. Ketik angka bulat 0–100 (tanpa desimal).','err'); restore(); return; }
       if(value!=='' && (isNaN(Number(value)) || Number(value)<0 || Number(value)>100)){ toast(`Nilai "${value}" tidak disimpan. Nilai harus 0–100.`,'err'); restore(); return; }
 
       if(dynamicMode){
@@ -3266,7 +3266,7 @@ function renderInput(){
         }else{
           let n=Number(value);
           if(isNaN(n)){ toast('Nilai harus berupa angka','err'); draw(); return; }
-          n=clamp(n,0,100);
+          n=clamp(roundFinal(n),0,100); e.target.value=n; // v2.0.10: nilai bulat
           // Simpan tanpa ON CONFLICT agar tidak bergantung pada schema cache
           // PostgREST/Supabase. Cari baris terlebih dahulu, lalu UPDATE atau INSERT.
           const scoreMatch={
@@ -3306,7 +3306,7 @@ function renderInput(){
         }else{
           let n=Number(value);
           if(isNaN(n)){ toast('Nilai harus berupa angka','err'); draw(); return; }
-          n=clamp(n,0,100);
+          n=clamp(roundFinal(n),0,100); e.target.value=n; // v2.0.10: nilai bulat
           const {error}=await sb.from('scores').upsert({
             academic_year_id:state.activeAcademicYearId,
             semester:state.semester,
@@ -3322,7 +3322,7 @@ function renderInput(){
       // v1.68: perbarui Nilai Dasar baris ini saja, agar kotak yang sedang diketik guru tidak terhapus.
       if(await loadContextDataQuiet()){
         const cell=document.querySelector(`#input-table [data-base="${stu}"]`);
-        if(cell) cell.innerHTML=`<strong>${hasActiveScore(stu)?round1(computeBase(stu)):'-'}</strong>`;
+        if(cell) cell.innerHTML=`<strong>${hasActiveScore(stu)?roundFinal(computeBase(stu)):'-'}</strong>`;
       }
     }));
   }
@@ -3377,10 +3377,10 @@ function renderInput(){
   const tplBase=()=>`Template-Nilai-${safeName(className(state.activeClassId))}-${safeName(subjectName(state.activeSubjectId))}-${safeName(state.semester)}`;
   const yearNameNow=()=>(state.academicYears.find(y=>y.id===state.activeAcademicYearId)||{}).name||'';
 
-  // CSV: pemisah ";" dan desimal koma agar langsung rapi di Excel berbahasa Indonesia.
+  // CSV: pemisah ";" agar langsung rapi di Excel berbahasa Indonesia (nilai bulat, tanpa desimal).
   document.getElementById('tpl-nilai')?.addEventListener('click', ()=>{
     const q=v=>{ const t=String(v??''); return /[;"\n\r]/.test(t) ? '"'+t.replace(/"/g,'""')+'"' : t; };
-    const num=v=>v===undefined||v===null||v==='' ? '' : String(v).replace('.',',');
+    const num=v=>v===undefined||v===null||v==='' ? '' : String(roundFinal(v));
     const cols=tplCols();
     const lines=[['NIS','NAMA',...cols.map(c=>c.name)].map(q).join(';')];
     studentsInActiveSubject().forEach(st=>lines.push([q(st.nis),q(st.name),...cols.map(c=>num(c.value(st)))].join(';')));
@@ -3407,7 +3407,7 @@ function renderInput(){
       ws.getCell(1,1).font={bold:true, size:13, color:{argb:'FFFFFFFF'}}; ws.getCell(1,1).fill={type:'pattern', pattern:'solid', fgColor:{argb:DARK}};
       ws.getCell(1,1).alignment={vertical:'middle', horizontal:'left', indent:1}; ws.getRow(1).height=28;
       ws.mergeCells(2,1,2,last);
-      ws.getCell(2,1).value='Isi nilai 0–100 pada kotak PUTIH (desimal pakai koma, mis. 85,5). Kotak kosong = belum dinilai. Kolom NO, NIS, dan NAMA terkunci. Setelah selesai: simpan file ini, lalu di NilaiKu klik Input Nilai → Import Nilai (Excel/CSV).';
+      ws.getCell(2,1).value='Isi nilai 0–100 pada kotak PUTIH (bilangan bulat, tanpa desimal). Kotak kosong = belum dinilai. Kolom NO, NIS, dan NAMA terkunci. Setelah selesai: simpan file ini, lalu di NilaiKu klik Input Nilai → Import Nilai (Excel/CSV).';
       ws.getCell(2,1).font={italic:true, size:10, color:{argb:'FF44506A'}}; ws.getCell(2,1).alignment={wrapText:true, vertical:'middle', indent:1}; ws.getRow(2).height=34;
       // baris 3: kelompok komponen
       ws.mergeCells(3,1,3,3); ws.getCell(3,1).value='DATA SISWA';
@@ -3430,10 +3430,10 @@ function renderInput(){
         [i+1, String(st.nis||''), st.name].forEach((v,k)=>{ const cell=row.getCell(k+1); cell.value=v; cell.fill={type:'pattern', pattern:'solid', fgColor:{argb:LOCK}}; cell.border=box; cell.alignment={vertical:'middle', horizontal:k===2?'left':'center'}; if(k===1) cell.numFmt='@'; });
         cols.forEach((c,j)=>{
           const cell=row.getCell(4+j), v=c.value(st);
-          cell.value=(v===undefined||v===null||v==='')?null:Number(v);
+          cell.value=(v===undefined||v===null||v==='')?null:roundFinal(v);
           cell.protection={locked:false};
           cell.border=box; cell.alignment={horizontal:'center', vertical:'middle'};
-          cell.dataValidation={type:'decimal', operator:'between', allowBlank:true, formulae:[0,100], showErrorMessage:true, errorStyle:'stop', errorTitle:'Nilai tidak valid', error:'Isi angka 0 sampai 100. Desimal pakai koma, misalnya 85,5.', showInputMessage:false};
+          cell.dataValidation={type:'whole', operator:'between', allowBlank:true, formulae:[0,100], showErrorMessage:true, errorStyle:'stop', errorTitle:'Nilai tidak valid', error:'Isi bilangan bulat 0 sampai 100 (tanpa desimal).', showInputMessage:false};
         });
         row.height=20;
       });
@@ -3443,7 +3443,7 @@ function renderInput(){
       ['PETUNJUK PENGISIAN TEMPLATE NILAI','',
        `Kelas ${className(state.activeClassId)} · ${subjectName(state.activeSubjectId)} · ${yearNameNow()} Semester ${state.semester}`,'',
        '1. Buka lembar "Nilai". Setiap baris satu siswa, setiap kolom putih satu penilaian.',
-       '2. Ketik nilai 0–100 pada kotak putih. Desimal memakai koma, misalnya 85,5.',
+       '2. Ketik nilai 0–100 pada kotak putih. Gunakan bilangan bulat (tanpa desimal), misalnya 85.',
        '3. Nilai di luar 0–100 ditolak otomatis oleh Excel.',
        '4. Kotak yang dibiarkan kosong berarti belum dinilai (tidak menghapus nilai yang sudah ada di aplikasi).',
        '5. Jangan mengubah kolom NO, NIS, NAMA, dan judul kolom (terkunci).',
@@ -3552,7 +3552,8 @@ function renderInput(){
           const cell=r[c.idx];
           if(cell===undefined || cell===null || String(cell).trim()==='') return;
           const raw=String(cell).trim();
-          const n=typeof cell==='number' ? cell : Number(raw.replace(/\s/g,'').replace(',','.'));
+          const n0=typeof cell==='number' ? cell : Number(raw.replace(/\s/g,'').replace(',','.'));
+          const n=roundFinal(n0); // v2.0.10: nilai desimal di berkas dibulatkan ke bilangan bulat
           if(isNaN(n) || n<0 || n>100){ problems.push(`Baris ${ln} (${stu.name}), ${c.name}: "${raw}" bukan nilai 0–100 — dilewati.`); return; }
           const cur=c.value(stu);
           if(cur!==undefined && cur!==null && cur!=='' && Number(cur)===n){ same++; return; } // tidak berubah: tidak perlu disimpan ulang
@@ -3604,7 +3605,7 @@ function renderInput(){
 
 function methodOriginal(scores){
   return {
-    results:scores.map(s=>round1(clamp(Number(s)||0,0,100))),
+    results:scores.map(s=>roundFinal(clamp(Number(s)||0,0,100))),
     warning:null
   };
 }
@@ -3614,7 +3615,7 @@ function methodLimited(scores, params){
   const upperBound=clamp(Number(params.upperBound)||100,50,100);
   const results=scores.map(s=>{
     const inc=Math.max(0,maxIncrease*(1-(s/upperBound)));
-    return clamp(round1(Math.min(100,s+inc)),0,100);
+    return clamp(roundFinal(Math.min(100,s+inc)),0,100);
   });
   return {results, warning:null};
 }
@@ -3630,16 +3631,16 @@ function methodLinear(scores, params){
     return {results:scores.map(s=>s), warning:'Semua parameter Linear Scaling harus berupa angka yang valid.'};
   }
   if(maxAsli<=minAsli){
-    return {results:scores.map(s=>round1(s)), warning:'Nilai maksimum asli harus lebih besar daripada nilai minimum asli.'};
+    return {results:scores.map(s=>roundFinal(s)), warning:'Nilai maksimum asli harus lebih besar daripada nilai minimum asli.'};
   }
   if(targetMax<targetMin){
-    return {results:scores.map(s=>round1(s)), warning:'Target Maksimum harus lebih besar atau sama dengan Target Minimum.'};
+    return {results:scores.map(s=>roundFinal(s)), warning:'Target Maksimum harus lebih besar atau sama dengan Target Minimum.'};
   }
 
   const results=scores.map(s=>{
     const bounded=clamp(s,minAsli,maxAsli);
     const conv=targetMin+((bounded-minAsli)/(maxAsli-minAsli))*(targetMax-targetMin);
-    return clamp(round1(conv),0,100);
+    return clamp(roundFinal(conv),0,100);
   });
   return {results, warning:null};
 }
@@ -3653,7 +3654,7 @@ function methodZScore(scores, params){
   if(!scores.length) return {results:[], warning:'Tidak ada nilai yang dapat dianalisis.'};
   if(sd===0){
     return {
-      results:scores.map(()=>round1(clamp(targetMean,0,100))),
+      results:scores.map(()=>roundFinal(clamp(targetMean,0,100))),
       warning:'Standar deviasi nilai asli = 0. Semua nilai asli sama, sehingga hasil menggunakan Target Mean.'
     };
   }
@@ -3661,11 +3662,11 @@ function methodZScore(scores, params){
   const results=scores.map(s=>{
     const z=(s-m)/sd;
     const conv=targetMean+(z*targetSD);
-    return clamp(round1(conv),0,100);
+    return clamp(roundFinal(conv),0,100);
   });
   return {
     results,
-    warning:`Z-Score menggunakan Mean ${round1(m)} dan SD ${round1(sd)} dari nilai dasar.`
+    warning:`Z-Score menggunakan Mean ${roundFinal(m)} dan SD ${roundFinal(sd)} dari nilai dasar.`
   };
 }
 
@@ -3757,11 +3758,11 @@ function renderKonversi(){
       <div style="display:flex;gap:12px;flex-wrap:wrap;">
         <div class="field" style="max-width:220px;">
           <label>Kenaikan Maksimum (poin)</label>
-          <input type="number" id="p-maxinc" value="5" min="0" max="30" step="0.1">
+          <input type="number" id="p-maxinc" value="5" min="0" max="30" step="1">
         </div>
         <div class="field" style="max-width:220px;">
           <label>Batas Atas Skala</label>
-          <input type="number" id="p-upper" value="100" min="50" max="100" step="0.1">
+          <input type="number" id="p-upper" value="100" min="50" max="100" step="1">
         </div>
       </div>
       <div class="flow-note">
@@ -3790,26 +3791,26 @@ function renderKonversi(){
     });
 
   } else if(konversiTab==='C'){
-    const defaultTargetMin=round1(Math.max(0,min+5));
-    const defaultTargetMax=round1(Math.min(100,max+5));
+    const defaultTargetMin=roundFinal(Math.max(0,min+5));
+    const defaultTargetMax=roundFinal(Math.min(100,max+5));
 
     body.innerHTML=`
       <div style="display:flex;gap:12px;flex-wrap:wrap;">
         <div class="field">
           <label>Nilai Min Asli</label>
-          <input type="number" id="p-minasli" value="${min}" step="0.1">
+          <input type="number" id="p-minasli" value="${min}" step="1">
         </div>
         <div class="field">
           <label>Nilai Max Asli</label>
-          <input type="number" id="p-maxasli" value="${max}" step="0.1">
+          <input type="number" id="p-maxasli" value="${max}" step="1">
         </div>
         <div class="field">
           <label>Target Min</label>
-          <input type="number" id="p-tmin" value="${defaultTargetMin}" min="0" max="100" step="0.1">
+          <input type="number" id="p-tmin" value="${defaultTargetMin}" min="0" max="100" step="1">
         </div>
         <div class="field">
           <label>Target Max</label>
-          <input type="number" id="p-tmax" value="${defaultTargetMax}" min="0" max="100" step="0.1">
+          <input type="number" id="p-tmax" value="${defaultTargetMax}" min="0" max="100" step="1">
         </div>
       </div>
       <div class="flow-note">
@@ -3840,18 +3841,18 @@ function renderKonversi(){
     });
 
   } else if(konversiTab==='D'){
-    const defaultMean=round1(mean(baseScores));
-    const defaultSD=round1(stdev(baseScores));
+    const defaultMean=roundFinal(mean(baseScores));
+    const defaultSD=roundFinal(stdev(baseScores));
 
     body.innerHTML=`
       <div style="display:flex;gap:12px;flex-wrap:wrap;">
         <div class="field">
           <label>Target Mean</label>
-          <input type="number" id="p-zmean" value="${defaultMean}" min="0" max="100" step="0.1">
+          <input type="number" id="p-zmean" value="${defaultMean}" min="0" max="100" step="1">
         </div>
         <div class="field">
           <label>Target Standar Deviasi</label>
-          <input type="number" id="p-zsd" value="${defaultSD}" min="0" max="50" step="0.1">
+          <input type="number" id="p-zsd" value="${defaultSD}" min="0" max="50" step="1">
         </div>
       </div>
       <div class="flow-note">
@@ -3868,7 +3869,7 @@ function renderKonversi(){
         menghitung Z-Score dan menggunakan Target Mean sebagai hasil.
       </div>
       <div class="stat-grid" style="margin:12px 0;">
-        <div class="stat-box"><div class="k">Mean Asli</div><div class="v">${round1(mean(baseScores))}</div></div>
+        <div class="stat-box"><div class="k">Mean Asli</div><div class="v">${roundFinal(mean(baseScores))}</div></div>
         <div class="stat-box"><div class="k">SD Asli</div><div class="v">${defaultSD}</div></div>
         <div class="stat-box"><div class="k">Min Asli</div><div class="v">${min}</div></div>
         <div class="stat-box"><div class="k">Max Asli</div><div class="v">${max}</div></div>
@@ -3908,11 +3909,11 @@ function renderKonversi(){
         menggunakan Nilai Asli, Penyesuaian Terbatas, Linear Scaling, atau Z-Score.
       </div>
       <div class="stat-grid">
-        <div class="stat-box"><div class="k">Minimum</div><div class="v">${round1(min)}</div></div>
-        <div class="stat-box"><div class="k">Maksimum</div><div class="v">${round1(max)}</div></div>
-        <div class="stat-box"><div class="k">Rata-rata</div><div class="v">${round1(m)}</div></div>
-        <div class="stat-box"><div class="k">Median</div><div class="v">${round1(md)}</div></div>
-        <div class="stat-box"><div class="k">Standar Deviasi</div><div class="v">${round1(sd)}</div></div>
+        <div class="stat-box"><div class="k">Minimum</div><div class="v">${roundFinal(min)}</div></div>
+        <div class="stat-box"><div class="k">Maksimum</div><div class="v">${roundFinal(max)}</div></div>
+        <div class="stat-box"><div class="k">Rata-rata</div><div class="v">${roundFinal(m)}</div></div>
+        <div class="stat-box"><div class="k">Median</div><div class="v">${roundFinal(md)}</div></div>
+        <div class="stat-box"><div class="k">Standar Deviasi</div><div class="v">${roundFinal(sd)}</div></div>
       </div>
       <h3>Distribusi Nilai Dasar</h3>
       <div class="bars">
@@ -3967,11 +3968,11 @@ function renderSimulasi(){
   const avgBefore=mean(beforeArr), avgAfter=mean(afterArr);
   const rows=sim.results.map(r=>{
     const st=state.students.find(x=>x.id===r.studentId);
-    const diff=round1(r.after-r.before);
+    const diff=roundFinal(r.after-r.before);
     return `<tr>
       <td>${escapeHtml(st?st.name:'-')}</td>
-      <td>${round1(r.before)}</td>
-      <td>${round1(r.after)}</td>
+      <td>${roundFinal(r.before)}</td>
+      <td>${roundFinal(r.after)}</td>
       <td class="${diff>0?'diff-up':'diff-none'}">${diff>0?'+':''}${diff}</td>
     </tr>`;
   }).join('');
@@ -3990,24 +3991,24 @@ function renderSimulasi(){
 
       <h3>Sebelum</h3>
       <div class="stat-grid">
-        <div class="stat-box"><div class="k">Rata-rata</div><div class="v">${round1(avgBefore)}</div></div>
-        <div class="stat-box"><div class="k">Minimum</div><div class="v">${round1(Math.min(...beforeArr))}</div></div>
-        <div class="stat-box"><div class="k">Maksimum</div><div class="v">${round1(Math.max(...beforeArr))}</div></div>
-        <div class="stat-box"><div class="k">Median</div><div class="v">${round1(median(beforeArr))}</div></div>
+        <div class="stat-box"><div class="k">Rata-rata</div><div class="v">${roundFinal(avgBefore)}</div></div>
+        <div class="stat-box"><div class="k">Minimum</div><div class="v">${roundFinal(Math.min(...beforeArr))}</div></div>
+        <div class="stat-box"><div class="k">Maksimum</div><div class="v">${roundFinal(Math.max(...beforeArr))}</div></div>
+        <div class="stat-box"><div class="k">Median</div><div class="v">${roundFinal(median(beforeArr))}</div></div>
       </div>
 
       <h3>Sesudah</h3>
       <div class="stat-grid">
-        <div class="stat-box"><div class="k">Rata-rata</div><div class="v">${round1(avgAfter)}</div></div>
-        <div class="stat-box"><div class="k">Minimum</div><div class="v">${round1(Math.min(...afterArr))}</div></div>
-        <div class="stat-box"><div class="k">Maksimum</div><div class="v">${round1(Math.max(...afterArr))}</div></div>
-        <div class="stat-box"><div class="k">Median</div><div class="v">${round1(median(afterArr))}</div></div>
+        <div class="stat-box"><div class="k">Rata-rata</div><div class="v">${roundFinal(avgAfter)}</div></div>
+        <div class="stat-box"><div class="k">Minimum</div><div class="v">${roundFinal(Math.min(...afterArr))}</div></div>
+        <div class="stat-box"><div class="k">Maksimum</div><div class="v">${roundFinal(Math.max(...afterArr))}</div></div>
+        <div class="stat-box"><div class="k">Median</div><div class="v">${roundFinal(median(afterArr))}</div></div>
       </div>
 
       <div style="margin:12px 0 18px;">
         Perubahan rata-rata:
         <strong class="${avgAfter>avgBefore?'diff-up':'diff-none'}">
-          ${avgAfter>avgBefore?'+':''}${round1(avgAfter-avgBefore)}
+          ${avgAfter>avgBefore?'+':''}${roundFinal(avgAfter-avgBefore)}
         </strong>
       </div>
 
@@ -4046,7 +4047,7 @@ function renderSimulasi(){
       class_id:state.activeClassId,
       subject_id:state.activeSubjectId,
       student_id:r.studentId,
-      value:round1(r.after),
+      value:roundFinal(r.after),
       method:sim.method,
       params:sim.params,
       applied_by:profile.id,
@@ -4089,8 +4090,8 @@ function renderSimulasi(){
       subject_id:state.activeSubjectId,
       student_id:r.studentId,
       guru_name:profile.name||profile.email,
-      before_value:round1(r.before),
-      after_value:round1(r.after),
+      before_value:roundFinal(r.before),
+      after_value:roundFinal(r.after),
       method:sim.method,
       params:sim.params
     }));
@@ -4123,9 +4124,9 @@ function renderAkhir(){
     const base=computeBase(s.id), conv=getConverted(s.id), fin=getFinal(s.id);
     return `<tr>
       <td>${i+1}</td><td>${escapeHtml(s.nis)}</td><td>${escapeHtml(s.nisn||'')}</td><td>${escapeHtml(s.name)}</td>
-      <td>${hasAnyScore(s.id)?round1(base):'-'}</td>
-      <td>${conv!==null?round1(conv):'<span class="muted">-</span>'}</td>
-      <td><strong>${hasAnyScore(s.id)?round1(fin):'-'}</strong></td>
+      <td>${hasAnyScore(s.id)?roundFinal(base):'-'}</td>
+      <td>${conv!==null?roundFinal(conv):'<span class="muted">-</span>'}</td>
+      <td><strong>${hasAnyScore(s.id)?roundFinal(fin):'-'}</strong></td>
       <td>${conv!==null&&canEditScores()?`<button class="btn btn-outline btn-sm" data-revert="${s.id}">Kembalikan</button>`:''}</td>
     </tr>`;
   }).join('');
@@ -4181,8 +4182,8 @@ function renderRekap(){
       const avg=vals.filter(v=>v!==undefined);
       return x.items.map(v=>{
         const n=dynamicItemScoreValue(s.id,v.id);
-        return `<td>${n!==undefined?round1(n):'<span class="muted">-</span>'}</td>`;
-      }).join('')+`<td><strong>${avg.length?round1(mean(avg)):'-'}</strong></td>`;
+        return `<td>${n!==undefined?roundFinal(n):'<span class="muted">-</span>'}</td>`;
+      }).join('')+`<td><strong>${avg.length?roundFinal(mean(avg)):'-'}</strong></td>`;
     }).join('');
     const base=active?computeBase(s.id):null;
     const conv=active?getConverted(s.id):null;
@@ -4194,9 +4195,9 @@ function renderRekap(){
     return `<tr>
       <td>${i+1}</td><td>${escapeHtml(s.nis||'')}</td><td>${escapeHtml(s.nisn||'')}</td><td><strong>${escapeHtml(s.name||'')}</strong></td>
       ${cells}
-      <td>${base!==null?round1(base):'<span class="muted">-</span>'}</td>
-      <td>${conv!==null?round1(conv):'<span class="muted">-</span>'}</td>
-      <td><strong>${fin!==null?round1(fin):'-'}</strong></td>
+      <td>${base!==null?roundFinal(base):'<span class="muted">-</span>'}</td>
+      <td>${conv!==null?roundFinal(conv):'<span class="muted">-</span>'}</td>
+      <td><strong>${fin!==null?roundFinal(fin):'-'}</strong></td>
       <td>${active?currentKKM:'-'}</td>
       <td>${active?`<span class="badge ${statusOk?'badge-green':'badge-red'}">${status}</span>`:'-'}</td>
       <td style="min-width:280px;white-space:normal;">${escapeHtml(desc)}</td>
@@ -4262,29 +4263,29 @@ function renderAnalisis(){
       <div class="helptext">Analisis menggunakan ${list.length} siswa yang sudah memiliki nilai pada komponen penilaian aktif untuk Tahun Pelajaran, Semester, Kelas, dan Mata Pelajaran yang sedang dipilih.</div>
       <h3>Statistik Nilai Dasar</h3>
       <div class="stat-grid">
-        <div class="stat-box"><div class="k">Min</div><div class="v">${round1(bStat.min)}</div></div>
-        <div class="stat-box"><div class="k">Max</div><div class="v">${round1(bStat.max)}</div></div>
-        <div class="stat-box"><div class="k">Rata-rata</div><div class="v">${round1(bStat.mean)}</div></div>
-        <div class="stat-box"><div class="k">Median</div><div class="v">${round1(bStat.median)}</div></div>
-        <div class="stat-box"><div class="k">Std. Deviasi</div><div class="v">${round1(bStat.sd)}</div></div>
+        <div class="stat-box"><div class="k">Min</div><div class="v">${roundFinal(bStat.min)}</div></div>
+        <div class="stat-box"><div class="k">Max</div><div class="v">${roundFinal(bStat.max)}</div></div>
+        <div class="stat-box"><div class="k">Rata-rata</div><div class="v">${roundFinal(bStat.mean)}</div></div>
+        <div class="stat-box"><div class="k">Median</div><div class="v">${roundFinal(bStat.median)}</div></div>
+        <div class="stat-box"><div class="k">Std. Deviasi</div><div class="v">${roundFinal(bStat.sd)}</div></div>
       </div>
       <h3>Statistik Nilai Akhir</h3>
       <div class="stat-grid">
-        <div class="stat-box"><div class="k">Min</div><div class="v">${round1(fStat.min)}</div></div>
-        <div class="stat-box"><div class="k">Max</div><div class="v">${round1(fStat.max)}</div></div>
-        <div class="stat-box"><div class="k">Rata-rata</div><div class="v">${round1(fStat.mean)}</div></div>
-        <div class="stat-box"><div class="k">Median</div><div class="v">${round1(fStat.median)}</div></div>
-        <div class="stat-box"><div class="k">Std. Deviasi</div><div class="v">${round1(fStat.sd)}</div></div>
+        <div class="stat-box"><div class="k">Min</div><div class="v">${roundFinal(fStat.min)}</div></div>
+        <div class="stat-box"><div class="k">Max</div><div class="v">${roundFinal(fStat.max)}</div></div>
+        <div class="stat-box"><div class="k">Rata-rata</div><div class="v">${roundFinal(fStat.mean)}</div></div>
+        <div class="stat-box"><div class="k">Median</div><div class="v">${roundFinal(fStat.median)}</div></div>
+        <div class="stat-box"><div class="k">Std. Deviasi</div><div class="v">${roundFinal(fStat.sd)}</div></div>
       </div>
       <h3>Ketercapaian ${byTP?'Tujuan Pembelajaran (per TP)':'Berdasarkan KKTP'}</h3>
       ${byTP?'<div class="helptext">Sesuai Panduan Asesmen 2025, siswa dihitung tuntas bila <strong>semua TP</strong> yang dinilai sudah tercapai (rata-rata item TP ≥ KKTP).</div>':''}
       <div class="stat-grid">
-        <div class="stat-box"><div class="k">KKTP</div><div class="v">${round1(currentKKM)}</div></div>
+        <div class="stat-box"><div class="k">KKTP</div><div class="v">${roundFinal(currentKKM)}</div></div>
         <div class="stat-box"><div class="k">${byTP?'Semua TP Tercapai':'Tuntas'}</div><div class="v">${tuntas}%</div></div>
         <div class="stat-box"><div class="k">${byTP?'Ada TP Belum Tercapai':'Belum Tuntas'}</div><div class="v">${belumTuntas} siswa</div></div>
         <div class="stat-box"><div class="k">Jumlah Dianalisis</div><div class="v">${finalArr.length} siswa</div></div>
       </div>
-      ${tpRows.length?`<div class="tablewrap" style="margin-top:12px;"><table><thead><tr><th>Tujuan Pembelajaran</th><th>Rata-rata Kelas</th><th>Siswa Tercapai</th></tr></thead><tbody>${tpRows.map(a=>`<tr><td>${escapeHtml((a.t.code?a.t.code+' — ':'')+a.t.text)}</td><td>${round1(a.sum/a.n)}</td><td><span class="badge ${a.ok===a.n?'badge-green':'badge-orange'}">${a.ok} dari ${a.n}</span></td></tr>`).join('')}</tbody></table></div>`:''}
+      ${tpRows.length?`<div class="tablewrap" style="margin-top:12px;"><table><thead><tr><th>Tujuan Pembelajaran</th><th>Rata-rata Kelas</th><th>Siswa Tercapai</th></tr></thead><tbody>${tpRows.map(a=>`<tr><td>${escapeHtml((a.t.code?a.t.code+' — ':'')+a.t.text)}</td><td>${roundFinal(a.sum/a.n)}</td><td><span class="badge ${a.ok===a.n?'badge-green':'badge-orange'}">${a.ok} dari ${a.n}</span></td></tr>`).join('')}</tbody></table></div>`:''}
       <h3>Perbandingan Distribusi: Nilai Dasar vs Nilai Akhir</h3>
       ${(baseArr.length||finalArr.length)?`<div class="dist-pair">
         <div class="dist-box">
@@ -4311,7 +4312,7 @@ function renderDeskripsi(){
     const saved=!!(savedRow && String(savedRow.text||'').trim());
     const noTP=!saved && !text;
     return `<tr>
-      <td style="vertical-align:top; padding-top:12px; min-width:150px;"><strong>${escapeHtml(s.name)}</strong><br><span class="badge badge-blue">${round1(fin)}${tps?` · ${tps.achieved}/${tps.total} TP tercapai`:''}</span><br><span class="badge ${saved?'badge-green':'badge-orange'}" data-desc-state="${s.id}" style="margin-top:4px;">${saved?'Tersimpan':'Belum disimpan'}</span></td>
+      <td style="vertical-align:top; padding-top:12px; min-width:150px;"><strong>${escapeHtml(s.name)}</strong><br><span class="badge badge-blue">${roundFinal(fin)}${tps?` · ${tps.achieved}/${tps.total} TP tercapai`:''}</span><br><span class="badge ${saved?'badge-green':'badge-orange'}" data-desc-state="${s.id}" style="margin-top:4px;">${saved?'Tersimpan':'Belum disimpan'}</span></td>
       <td>${noTP?'<div class="flow-note" style="margin:0 0 6px;">Belum ada nilai pada kolom yang ditautkan ke TP, sehingga deskripsi tidak dibuat otomatis. Tautkan kolom nilai ke TP (menu CP &amp; TP), atau tulis deskripsi sendiri.</div>':''}<textarea data-stu="${s.id}" rows="5" placeholder="Tulis deskripsi capaian kompetensi…">${escapeHtml(text)}</textarea>
         <div class="row-actions" style="margin-top:6px;">
           <button class="btn btn-outline btn-sm" data-tmpl="${s.id}">Gunakan Template</button>
@@ -4524,8 +4525,8 @@ function openTPHelperModal(studentId, studentName){
     return;
   }
   openModal(`<h3>Bantuan Deskripsi — ${escapeHtml(studentName)}</h3>
-    <div class="helptext">Dihitung dari rata-rata nilai item yang ditautkan ke setiap Tujuan Pembelajaran, dibandingkan dengan KKTP <strong>${round1(getCurrentKKM())}</strong>. Ini bahan bantu, bukan deskripsi jadi — tetap sesuaikan kalimatnya sebelum disimpan.</div>
-    <div class="tablewrap" style="margin-bottom:14px;"><table class="tph-table"><thead><tr><th>TP</th><th style="text-align:center;">Rata-rata</th><th>Ketercapaian</th></tr></thead><tbody>${insight.list.map(t=>`<tr><td class="tph-tp">${t.code?`<strong>${escapeHtml(t.code)}</strong> — `:''}${escapeHtml(t.text)}</td><td style="text-align:center;">${round1(t.avg)}</td><td>${t.achieved?'<span class="badge badge-green">Tercapai</span>':'<span class="badge badge-red">Belum tercapai *</span>'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="helptext">Dihitung dari rata-rata nilai item yang ditautkan ke setiap Tujuan Pembelajaran, dibandingkan dengan KKTP <strong>${roundFinal(getCurrentKKM())}</strong>. Ini bahan bantu, bukan deskripsi jadi — tetap sesuaikan kalimatnya sebelum disimpan.</div>
+    <div class="tablewrap" style="margin-bottom:14px;"><table class="tph-table"><thead><tr><th>TP</th><th style="text-align:center;">Rata-rata</th><th>Ketercapaian</th></tr></thead><tbody>${insight.list.map(t=>`<tr><td class="tph-tp">${t.code?`<strong>${escapeHtml(t.code)}</strong> — `:''}${escapeHtml(t.text)}</td><td style="text-align:center;">${roundFinal(t.avg)}</td><td>${t.achieved?'<span class="badge badge-green">Tercapai</span>':'<span class="badge badge-red">Belum tercapai *</span>'}</td></tr>`).join('')}</tbody></table></div>
     <div class="field"><label>Saran Kalimat</label><textarea id="tph-suggestion" rows="5" style="width:100%;">${escapeHtml(insight.suggestion)}</textarea></div>
     <div class="modal-foot"><button class="btn btn-outline" id="tph-close">Tutup</button><button class="btn btn-primary" id="tph-use">Gunakan di Deskripsi</button></div>`,
   box=>{
@@ -4563,7 +4564,7 @@ function renderExport(){
     const rows=list.map((s,i)=>{
       const fin=getFinal(s.id);
       const desc=effectiveDescription(s.id, fin);
-      return [i+1, s.nis, s.nisn||'', s.name, round1(fin), desc];
+      return [i+1, s.nis, s.nisn||'', s.name, roundFinal(fin), desc];
     });
     return [header, ...rows];
   }
@@ -4572,7 +4573,7 @@ function renderExport(){
     const list=studentsInActiveSubject().filter(s=>hasActiveScore(s.id));
     const rows=list.map((s,i)=>{
       const base=computeBase(s.id), conv=getConverted(s.id), fin=getFinal(s.id);
-      return [i+1, s.nis, s.nisn||'', s.name, round1(base), conv!==null?round1(conv):'', round1(fin)];
+      return [i+1, s.nis, s.nisn||'', s.name, roundFinal(base), conv!==null?roundFinal(conv):'', roundFinal(fin)];
     });
     return [header, ...rows];
   }
@@ -5040,13 +5041,13 @@ function kktpGradeRow(subjectId, grade, semester){
 function kktpPanelHtml(){
   const yearId=state.activeAcademicYearId, sem=state.semester;
   const yearName=(state.academicYears.find(y=>y.id===yearId)||{}).name||'-';
-  const umum=round1(Number(state.kkm||0));
+  const umum=roundFinal(Number(state.kkm||0));
   const subjects=kktpSubjectsForTable();
   const missing=[];
   subjects.filter(sub=>!isArchived(sub)).forEach(sub=>KKTP_GRADES.forEach(g=>{ if(!kktpGradeRow(sub.id,g)) missing.push(`${sub.name} ${g}`); }));
   const tableRows=subjects.map(sub=>`<tr>
     <td>${escapeHtml(sub.name)}${isArchived(sub)?' <span class="badge badge-orange">Arsip</span>':''}</td>
-    ${KKTP_GRADES.map(g=>{ const r=kktpGradeRow(sub.id,g); return `<td><input type="number" min="0" max="100" step="0.1" data-kktp-subject="${sub.id}" data-kktp-grade="${g}" value="${r?round1(Number(r.kkm)):''}" placeholder="–" ${yearId?'':'disabled'}></td>`; }).join('')}
+    ${KKTP_GRADES.map(g=>{ const r=kktpGradeRow(sub.id,g); return `<td><input type="number" min="0" max="100" step="1" data-kktp-subject="${sub.id}" data-kktp-grade="${g}" value="${r?roundFinal(Number(r.kkm)):''}" placeholder="–" ${yearId?'':'disabled'}></td>`; }).join('')}
   </tr>`).join('');
   const exceptions=state.subjectKKMRows.filter(r=>r.academic_year_id===yearId && r.semester===sem)
     .map(r=>({...r, cname:className(r.class_id)||'-', sname:subjectName(r.subject_id)||'-'}))
@@ -5064,7 +5065,7 @@ function kktpPanelHtml(){
       <h3 class="kktp-step">KKTP per Mata Pelajaran <span style="font-weight:400;">· ${escapeHtml(yearName)} · Semester ${escapeHtml(sem)}</span></h3>
       ${!yearId?'<div class="flow-note">Pilih Tahun Pelajaran terlebih dahulu.</div>':subjects.length?`${missingNote}
       <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
-        <div class="field" style="max-width:220px;margin-bottom:0;"><label>Isi semua kotak kosong dengan</label><input type="number" id="kktp-fill" value="${umum}" min="0" max="100" step="0.1"></div>
+        <div class="field" style="max-width:220px;margin-bottom:0;"><label>Isi semua kotak kosong dengan</label><input type="number" id="kktp-fill" value="${umum}" min="0" max="100" step="1"></div>
         <button class="btn btn-outline" id="kktp-fill-btn">Isi Kotak Kosong</button>
       </div>
       <div class="tablewrap"><table class="kktp-grid"><thead><tr><th>Mata Pelajaran</th>${KKTP_GRADES.map(g=>`<th>Kelas ${g}</th>`).join('')}</tr></thead><tbody>${tableRows}</tbody></table></div>
@@ -5078,19 +5079,19 @@ function kktpPanelHtml(){
 
         <h3 class="kktp-step">Pengecualian per kelas</h3>
         <div class="helptext" style="margin-top:0;">Hanya bila satu kelas tertentu memerlukan KKTP berbeda dari tabel di atas. Kelas dan mata pelajaran mengikuti pilihan <strong>Kelas Aktif</strong> dan <strong>Mata Pelajaran Aktif</strong> di bilah atas.</div>
-        ${ctxReady?`<div class="info-note"><strong>${escapeHtml(subjectName(state.activeSubjectId))}</strong> kelas <strong>${escapeHtml(className(state.activeClassId))}</strong> memakai KKTP <strong>${round1(ctx.value)}</strong> (${KKTP_SOURCE_LABEL[ctx.source]}).</div>
+        ${ctxReady?`<div class="info-note"><strong>${escapeHtml(subjectName(state.activeSubjectId))}</strong> kelas <strong>${escapeHtml(className(state.activeClassId))}</strong> memakai KKTP <strong>${roundFinal(ctx.value)}</strong> (${KKTP_SOURCE_LABEL[ctx.source]}).</div>
         <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
-          <div class="field" style="max-width:160px;margin-bottom:0;"><label>KKTP khusus kelas ini</label><input type="number" id="kktp-ex-input" value="${ctx.source==='KELAS'?round1(ctx.value):''}" placeholder="${round1(ctx.value)}" min="0" max="100" step="0.1"></div>
+          <div class="field" style="max-width:160px;margin-bottom:0;"><label>KKTP khusus kelas ini</label><input type="number" id="kktp-ex-input" value="${ctx.source==='KELAS'?roundFinal(ctx.value):''}" placeholder="${roundFinal(ctx.value)}" min="0" max="100" step="1"></div>
           <button class="btn btn-primary" id="kktp-ex-save">Simpan Pengecualian</button>
         </div>`:'<div class="flow-note">Pilih Kelas Aktif dan Mata Pelajaran Aktif di bilah atas untuk membuat pengecualian.</div>'}
         ${exceptions.length?`<div class="tablewrap" style="margin-top:12px;"><table><thead><tr><th>Kelas</th><th>Mata Pelajaran</th><th>KKTP</th><th></th></tr></thead><tbody>
-          ${exceptions.map(r=>`<tr><td>${escapeHtml(r.cname)}</td><td>${escapeHtml(r.sname)}</td><td>${round1(Number(r.kkm))}</td><td><button class="btn btn-danger btn-sm" data-kktp-ex-del="${r.id}">Hapus</button></td></tr>`).join('')}
+          ${exceptions.map(r=>`<tr><td>${escapeHtml(r.cname)}</td><td>${escapeHtml(r.sname)}</td><td>${roundFinal(Number(r.kkm))}</td><td><button class="btn btn-danger btn-sm" data-kktp-ex-del="${r.id}">Hapus</button></td></tr>`).join('')}
         </tbody></table></div>`:'<div class="helptext" style="margin-top:10px;">Belum ada pengecualian pada semester ini.</div>'}
 
         <h3 class="kktp-step">Nilai cadangan</h3>
         <div class="helptext" style="margin-top:0;">Dipakai otomatis hanya untuk kotak tabel yang belum diisi, misalnya mapel baru. Bila tabel sudah lengkap, nilai ini tidak berpengaruh.</div>
         <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;">
-          <div class="field" style="max-width:160px;margin-bottom:0;"><label>Nilai cadangan</label><input type="number" id="kktp-umum" value="${umum}" min="0" max="100" step="0.1"></div>
+          <div class="field" style="max-width:160px;margin-bottom:0;"><label>Nilai cadangan</label><input type="number" id="kktp-umum" value="${umum}" min="0" max="100" step="1"></div>
           <button class="btn btn-outline" id="kktp-umum-save">Simpan Nilai Cadangan</button>
         </div>
       </details>
@@ -5106,7 +5107,7 @@ function readKKTPValue(raw, label){
   if(v==='') return {empty:true};
   const n=Number(v);
   if(!Number.isFinite(n) || n<0 || n>100){ toast(`${label}: KKTP harus angka 0 sampai 100.`,'err'); return {error:true}; }
-  return {value:round1(n)};
+  return {value:roundFinal(n)};
 }
 function bindKKTPPanel(){
   const refresh=async ()=>{ await loadMaster(); await loadContextData(); render(); };
@@ -5141,7 +5142,7 @@ function bindKKTPPanel(){
       if(r.error){ inp.focus(); return; }
       const existing=kktpGradeRow(subjectId, grade);
       if(r.empty){ if(existing) deletes.push(existing.id); }
-      else if(!existing || round1(Number(existing.kkm))!==r.value){
+      else if(!existing || roundFinal(Number(existing.kkm))!==r.value){
         upserts.push({academic_year_id:yearId, semester:sem, grade_level:grade, subject_id:subjectId, kkm:r.value, updated_at:new Date().toISOString()});
       }
     }
@@ -6412,7 +6413,7 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
     }
     results.push({
       subjectName: subject.name,
-      final: round1(final),
+      final: roundFinal(final),
       description,
       descSource
     });
@@ -7453,7 +7454,7 @@ async function loadLeger(classId, yearId, semester){
       return `<td>${g?g.final:'-'}</td>`;
     }).join('');
     const vals=p.grades.map(g=>g.final);
-    const avg=vals.length? round1(vals.reduce((a,b)=>a+b,0)/vals.length) : '-';
+    const avg=vals.length? roundFinal(vals.reduce((a,b)=>a+b,0)/vals.length) : '-';
     return `<tr><td>${i+1}</td><td>${escapeHtml(p.student.nis)}</td><td>${escapeHtml(p.student.name)}</td>${cells}<td><strong>${avg}</strong></td></tr>`;
   }).join('');
   const printBtn=document.getElementById('print-leger');
@@ -7674,7 +7675,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.9</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.10</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
@@ -7791,7 +7792,7 @@ function studentHistoryHtml(h){
   }).join('')}</tr>`).join('');
   const avgRow=`<tr><td></td><td><strong>Rata-rata</strong></td>${h.contexts.map(c=>{
     const v=c.grades.map(g=>Number(g.final)).filter(n=>!isNaN(n));
-    return `<td style="text-align:center;"><strong>${v.length?round1(v.reduce((a,b)=>a+b,0)/v.length):'–'}</strong></td>`;
+    return `<td style="text-align:center;"><strong>${v.length?roundFinal(v.reduce((a,b)=>a+b,0)/v.length):'–'}</strong></td>`;
   }).join('')}</tr>`;
 
   const semRows=h.contexts.map(c=>{
@@ -7823,7 +7824,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.9';
+const APP_VERSION='2.0.10';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
