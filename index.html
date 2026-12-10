@@ -3678,6 +3678,7 @@ function renderKonversi(){
   const baseScores=list.map(s=>computeBase(s.id));
   const min=baseScores.length?Math.min(...baseScores):0;
   const max=baseScores.length?Math.max(...baseScores):0;
+  // v2.0.10: isian Min/Max Asli bulat (min dibulatkan ke bawah, max ke atas agar semua nilai tercakup).
 
   document.getElementById('content').innerHTML=`
     ${ctxBarHTML()}
@@ -3798,11 +3799,11 @@ function renderKonversi(){
       <div style="display:flex;gap:12px;flex-wrap:wrap;">
         <div class="field">
           <label>Nilai Min Asli</label>
-          <input type="number" id="p-minasli" value="${min}" step="1">
+          <input type="number" id="p-minasli" value="${Math.floor(min)}" step="1">
         </div>
         <div class="field">
           <label>Nilai Max Asli</label>
-          <input type="number" id="p-maxasli" value="${max}" step="1">
+          <input type="number" id="p-maxasli" value="${Math.ceil(max)}" step="1">
         </div>
         <div class="field">
           <label>Target Min</label>
