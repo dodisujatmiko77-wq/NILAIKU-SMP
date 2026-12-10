@@ -653,6 +653,9 @@
 /* ================= GENERIC HELPERS ================= */
 function clamp(n,a,b){ return Math.max(a,Math.min(b,n)); }
 function round1(n){ return Math.round(n*10)/10; }
+// v2.0.9: Nilai Akhir selalu bilangan bulat (tanpa koma), dibulatkan ke atas mulai .5 (84,5 → 85; 84,4 → 84).
+// toFixed(6) dulu agar derau hitungan desimal (mis. 84.49999999) tidak mengubah hasil.
+function roundFinal(n){ const v=Number(n); return Number.isFinite(v)? Math.round(Number(v.toFixed(6))) : n; }
 // v1.70: setiap kotak kata sandi (masuk, daftar, atur ulang, ganti sandi) otomatis diberi tombol
 // tampilkan/sembunyikan, termasuk yang dibuat belakangan.
 const PW_EYE='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -1205,14 +1208,14 @@ function getConverted(studentId){
   const row=state.conversionsRows.find(r=>r.student_id===studentId);
   return row? Number(row.value) : null;
 }
-function getFinal(studentId){ const c=getConverted(studentId); return c!==null? c : computeBase(studentId); }
-// Predikat dari Nilai Akhir. Nilai dibulatkan 1 desimal (sama dengan yang ditampilkan/dicetak),
-// lalu dicari predikat dengan batas MIN tertinggi yang terpenuhi. Batas MAX hanya untuk tampilan,
-// sehingga nilai berkoma di antara dua rentang (mis. 89,5 antara B 80–89 dan A 90–100) tetap
-// masuk predikat yang benar (B), bukan jatuh ke predikat terendah.
+// v2.0.9: Nilai Akhir = bilangan bulat. Seluruh tampilan, ketuntasan (≥ KKTP), deskripsi otomatis, ekspor,
+// analisis, dan rapor memakai angka bulat yang sama dengan yang tampil.
+function getFinal(studentId){ const c=getConverted(studentId); return roundFinal(c!==null? c : computeBase(studentId)); }
+// Predikat dari Nilai Akhir. Nilai dibulatkan ke bilangan bulat (v2.0.9, sama dengan yang ditampilkan/dicetak),
+// lalu dicari predikat dengan batas MIN tertinggi yang terpenuhi. Batas MAX hanya untuk tampilan.
 function getPredikat(score){
   if(score===null || score===undefined || !Number.isFinite(Number(score))) return '-';
-  const v=round1(Number(score));
+  const v=roundFinal(Number(score));
   const sorted=state.predikatSettings.filter(p=>Number.isFinite(Number(p.min))).sort((a,b)=>Number(b.min)-Number(a.min));
   if(!sorted.length) return '-';
   for(const p of sorted){ if(v>=Number(p.min)) return p.label; }
@@ -1312,7 +1315,8 @@ function descLevel(score, kktp){
   if(v>=k) return 'B';
   return 'K';
 }
-function descTemplate(score, mapel, kktp){ return DESC_LEVEL_TEXT[descLevel(score, kktp)](mapel); }
+// v2.0.9: template memakai Nilai Akhir bulat (sama dengan yang tampil); descLevel dipakai juga untuk rata-rata TP sehingga tetap 1 desimal.
+function descTemplate(score, mapel, kktp){ return DESC_LEVEL_TEXT[descLevel(roundFinal(score), kktp)](mapel); }
 // Semua varian kalimat otomatis (untuk mengenali deskripsi otomatis lama yang tersimpan).
 function autoDescTemplates(mapel){ return Object.values(DESC_LEVEL_TEXT).map(f=>f(mapel)); }
 // Deskripsi otomatis yang pernah disimpan harus mengikuti Nilai Akhir terbaru.
@@ -6390,7 +6394,7 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
       });
     }
     const convRow=(conversionsAll||[]).find(r=>r.subject_id===period.subject_id);
-    const final = convRow? Number(convRow.value) : base;
+    const final = roundFinal(convRow? Number(convRow.value) : base); // v2.0.9: Nilai Akhir bulat
     const descRow=(descAll||[]).find(r=>r.subject_id===period.subject_id);
     // Capaian Kompetensi: deskripsi yang disimpan guru; bila belum ada, usulan otomatis
     // (TP tertinggi/terendah dari item yang ditautkan, atau template Nilai Akhir).
@@ -7670,7 +7674,7 @@ function renderTentang(){
           <div class="stat-box"><div class="k">Nama Aplikasi</div><div class="v" style="font-size:16px;">NilaiKu SMP</div></div>
           <div class="stat-box"><div class="k">Pengembang</div><div class="v" style="font-size:16px;">Dodi Sujatmiko</div></div>
           <div class="stat-box"><div class="k">Tahun</div><div class="v" style="font-size:16px;">${year}</div></div>
-          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.8</div></div>
+          <div class="stat-box"><div class="k">Versi</div><div class="v" style="font-size:16px;">2.0.9</div></div>
         </div>
       </div>
       <div style="text-align:center;margin-top:18px;font-size:12px;color:var(--ink-faint);">© ${year} UPT SMPN 1 BARADATU. All rights reserved.</div>
@@ -7819,7 +7823,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.8';
+const APP_VERSION='2.0.9';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
