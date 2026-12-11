@@ -1486,7 +1486,7 @@ function subscribeMaster(){
     .on('postgres_changes', {event:'*', schema:'public', table:'grade_component_template_items'}, ()=> reloadMasterAndRender())
     .on('postgres_changes', {event:'*', schema:'public', table:'grade_component_template_subitems'}, ()=> reloadMasterAndRender())
     .on('postgres_changes', {event:'*', schema:'public', table:'academic_years'}, ()=> reloadMasterAndRender())
-    .on('postgres_changes', {event:'*', schema:'public', table:'teacher_assignments'}, ()=> { if(state.currentPage==='assignment') renderPenugasanGuru(); })
+    .on('postgres_changes', {event:'*', schema:'public', table:'teacher_assignments'}, ()=> { invalidateProgress(); if(state.currentPage==='assignment') renderPenugasanGuru(); })
     .on('postgres_changes', {event:'*', schema:'public', table:'profiles'}, async payload=>{
       if(profile && payload.new && payload.new.id===profile.id){ profile=payload.new; }
       if(!uiBusy()) render();
@@ -1495,7 +1495,7 @@ function subscribeMaster(){
 }
 function subscribeContext(){
   if(ctxChannel) sb.removeChannel(ctxChannel);
-  const on=(ch,t)=>ch.on('postgres_changes', {event:'*', schema:'public', table:t}, payload=>{ if(ctxEventRelevant(t,payload)) scheduleCtxRefresh(); });
+  const on=(ch,t)=>ch.on('postgres_changes', {event:'*', schema:'public', table:t}, payload=>{ invalidateProgress(); /* v2.0.13: ringkasan Dasbor/Pantau dimuat ulang hanya bila data berubah */ if(ctxEventRelevant(t,payload)) scheduleCtxRefresh(); });
   let ch=sb.channel('nilaiku-ctx-'+ctxKey());
   ['scores','conversions','descriptions','grade_periods','grade_components','grade_component_items'].forEach(t=>{ ch=on(ch,t); });
   ctxChannel=ch.subscribe();
@@ -2505,10 +2505,10 @@ const RELIGIONS=['Islam','Kristen','Katolik','Hindu','Buddha','Konghucu','Keperc
 const FAMILY_STATUSES=['Anak Kandung','Anak Tiri','Anak Angkat','Lainnya'];
 const STUDENT_STATUS_LABEL={AKTIF:'Aktif', MUTASI:'Mutasi', LULUS:'Lulus', KELUAR:'Keluar'};
 const STUDENT_STATUS_BADGE={AKTIF:'badge-green', MUTASI:'badge-orange', LULUS:'badge-blue', KELUAR:'badge-red'};
-// Kolom wajib (butir 1-15 format "Keterangan Tentang Diri Peserta Didik"). Teks yang tidak berlaku diisi "-".
+// Kolom wajib (butir 1-15 format "Keterangan Tentang Diri Murid"). Teks yang tidak berlaku diisi "-".
 const IDENTITY_REQUIRED=[
   ['birth_place','Tempat lahir'],['birth_date','Tanggal lahir'],['religion','Agama'],['family_status','Status dalam keluarga'],
-  ['child_order','Anak ke'],['address','Alamat peserta didik'],['home_phone','Nomor telepon rumah'],['previous_school','Sekolah asal'],
+  ['child_order','Anak ke'],['address','Alamat murid'],['home_phone','Nomor telepon rumah'],['previous_school','Sekolah asal'],
   ['admitted_class','Diterima di kelas'],['admitted_date','Diterima pada tanggal'],['entry_year','Tahun masuk'],
   ['father_name','Nama ayah'],['mother_name','Nama ibu'],['parent_address','Alamat orang tua'],['parent_phone','Nomor telepon orang tua'],
   ['father_job','Pekerjaan ayah'],['mother_job','Pekerjaan ibu']
@@ -2575,7 +2575,7 @@ function openStudentModal(existing, onDone){
       <div class="field"><label>Kelas <span class="req">*</span></label><select id="m-kelas">${activeOnly(state.classes, existing&&existing.class_id).map(c=>`<option value="${c.id}" ${existing&&existing.class_id===c.id?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}</select></div>
       <div class="field"><label>Status Siswa <span class="req">*</span></label><select id="i-student_status">${Object.keys(STUDENT_STATUS_LABEL).map(k=>`<option value="${k}" ${(idn.student_status||'AKTIF')===k?'selected':''}>${STUDENT_STATUS_LABEL[k]}</option>`).join('')}</select></div>
     </div>
-    <div class="id-sec">Keterangan diri peserta didik</div>
+    <div class="id-sec">Keterangan diri murid</div>
     <div class="id-grid">
       ${txt('i-birth_place','Tempat lahir',val('birth_place'))}
       ${txt('i-birth_date','Tanggal lahir',val('birth_date'),true,'date')}
@@ -2597,7 +2597,7 @@ function openStudentModal(existing, onDone){
         </div>
       </div>
     </div>
-    <div class="field" style="margin-top:2px;"><label>Alamat peserta didik <span class="req">*</span></label><textarea id="i-address" rows="2">${val('address')}</textarea></div>
+    <div class="field" style="margin-top:2px;"><label>Alamat murid <span class="req">*</span></label><textarea id="i-address" rows="2">${val('address')}</textarea></div>
     <div class="id-sec">Orang tua</div>
     <div class="id-grid">
       ${txt('i-father_name','Nama ayah',val('father_name'))}
@@ -2607,7 +2607,7 @@ function openStudentModal(existing, onDone){
       ${txt('i-parent_phone','Nomor telepon orang tua',val('parent_phone'))}
     </div>
     <div class="field" style="margin-top:2px;"><label>Alamat orang tua <span class="req">*</span></label><textarea id="i-parent_address" rows="2">${val('parent_address')}</textarea></div>
-    <div class="id-sec">Wali peserta didik (isi hanya bila siswa memiliki wali)</div>
+    <div class="id-sec">Wali murid (isi hanya bila siswa memiliki wali)</div>
     <div class="id-grid">
       ${txt('i-guardian_name','Nama wali',val('guardian_name'),false)}
       ${txt('i-guardian_phone','Nomor telepon wali',val('guardian_phone'),false)}
@@ -4429,7 +4429,7 @@ function tpMissingNoteHtml(){
   return `<div class="flow-note"><strong>Persentase TP:</strong> siswa yang belum punya nilai pada TP yang sudah dinilai dihitung <strong>belum tercapai</strong>. Susulkan nilainya sebelum rapor dicetak.<ul style="margin:6px 0 0 18px; padding:0;">${lines.join('')}</ul></div>`;
 }
 function contextUsesTP(){ return state.gradeComponentItems.some(i=>i.learning_objective_id); }
-// Kalimat TP untuk disisipkan: "Peserta didik mampu menjelaskan X." -> "menjelaskan X".
+// Kalimat TP untuk disisipkan: "Murid mampu menjelaskan X." -> "menjelaskan X".
 function tpPhrase(text){
   let x=String(text||'').trim().replace(/[.\s]+$/,'');
   x=x.replace(/^(peserta didik|murid|siswa)\s+(mampu|dapat|bisa)\s+/i,'');
@@ -5251,7 +5251,7 @@ function renderPengaturan(){
 
     <div class="panel">
       <h2>Tanggal Rapor</h2>
-      <div class="helptext">Diatur per tahun pelajaran dan semester. <strong>Tanggal Penerbitan Rapor</strong> tercetak pada bagian pengesahan isi rapor; <strong>Tanggal Keterangan Diri</strong> tercetak pada halaman Keterangan Tentang Diri Peserta Didik. Jika belum diatur, cetakan menampilkan titik-titik, bukan tanggal hari ini.</div>
+      <div class="helptext">Diatur per tahun pelajaran dan semester. <strong>Tanggal Penerbitan Rapor</strong> tercetak pada bagian pengesahan isi rapor; <strong>Tanggal Keterangan Diri</strong> tercetak pada halaman Keterangan Tentang Diri Murid. Jika belum diatur, cetakan menampilkan titik-titik, bukan tanggal hari ini.</div>
       <div id="report-date-panel"><div class="empty-state">Memuat...</div></div>
     </div>`;
 
@@ -6251,11 +6251,11 @@ function renderRaporSiswa(){
     </div>
     <div class="panel">
       <h2 style="margin-top:0;">Rapor Digital</h2>
-      <div class="helptext">Pilih bagian dokumen dan siswa yang akan dicetak, lalu klik Pratinjau. Urutan cetak: Cover → Identitas Sekolah → Identitas Peserta Didik → Isi Rapor → Keterangan Pindah (Mutasi). Setiap bagian dapat dicetak terpisah maupun bersama — mis. untuk cetak ulang tiap semester cukup centang Isi Rapor.</div>
+      <div class="helptext">Pilih bagian dokumen dan siswa yang akan dicetak, lalu klik Pratinjau. Urutan cetak: Cover → Identitas Sekolah → Identitas Murid → Isi Rapor → Keterangan Pindah (Mutasi). Setiap bagian dapat dicetak terpisah maupun bersama — mis. untuk cetak ulang tiap semester cukup centang Isi Rapor.</div>
       <div style="display:flex; gap:18px; flex-wrap:wrap; align-items:center; margin:10px 0;">
         <label><input type="checkbox" id="rp-o-cover" ${o.cover?'checked':''}> Cover</label>
         <label><input type="checkbox" id="rp-o-school" ${o.school?'checked':''}> Identitas Sekolah</label>
-        <label><input type="checkbox" id="rp-o-identity" ${o.identity?'checked':''}> Identitas Peserta Didik</label>
+        <label><input type="checkbox" id="rp-o-identity" ${o.identity?'checked':''}> Identitas Murid</label>
         <label><input type="checkbox" id="rp-o-body" ${o.body?'checked':''}> Isi Rapor</label>
         <label><input type="checkbox" id="rp-o-mutasi" ${o.mutasi?'checked':''}> Keterangan Pindah (Mutasi)</label>
         <label>Kertas: <select id="rp-o-paper">${Object.keys(PAPER_CSS).map(k=>`<option value="${k}" ${o.paper===k?'selected':''}>${PAPER_CSS[k].label}</option>`).join('')}</select></label>
@@ -6683,7 +6683,7 @@ function raporCoverHtml(d){
   return `<div class="cv-wrap">
     <div class="cv-top">
       ${sp.cover_emblem_url?`<img class="cv-emblem" src="${escapeHtml(sp.cover_emblem_url)}" alt="">`:''}
-      <div class="cv-title">RAPOR PESERTA DIDIK</div>
+      <div class="cv-title">RAPOR MURID</div>
       <div class="cv-sub">SEKOLAH MENENGAH PERTAMA (SMP)</div>
       <div class="cv-school">${escapeHtml((sp.name||'NAMA SEKOLAH').toUpperCase())}</div>
       ${ids?`<div class="cv-ids">${escapeHtml(ids)}</div>`:''}
@@ -6691,7 +6691,7 @@ function raporCoverHtml(d){
     </div>
     <div class="cv-mid">
       ${sp.logo_url?`<img class="cv-logo" src="${escapeHtml(sp.logo_url)}" alt="">`:''}
-      <div class="cv-label">Nama Peserta Didik</div>
+      <div class="cv-label">Nama Murid</div>
       <div class="cv-namebox">
         <div class="cv-name">${escapeHtml(st.name||'-')}</div>
         <div class="cv-meta">NIS : ${escapeHtml(st.nis||'-')} &nbsp;|&nbsp; NISN : ${escapeHtml(st.nisn||'-')}</div>
@@ -6707,7 +6707,7 @@ function raporSchoolHtml(d){
   const row=(n,label,val)=>`<tr><td class="n">${n}</td><td class="l">${label}</td><td class="c">:</td><td>${val}</td></tr>`;
   return `<div class="sc-wrap">
     ${sp.logo_url?`<img class="sc-logo" src="${escapeHtml(sp.logo_url)}" alt="">`:''}
-    <div class="id-title" style="margin-bottom:2mm;">RAPOR PESERTA DIDIK</div>
+    <div class="id-title" style="margin-bottom:2mm;">RAPOR MURID</div>
     <div class="id-title">SEKOLAH MENENGAH PERTAMA (SMP)</div>
     <table class="id-tbl"><tbody>
       ${row('1.','Nama Sekolah',v(sp.name))}
@@ -6734,21 +6734,21 @@ function raporMutasiKeluarHtml(d){
   const rows=[1,2,3].map(()=>`<tr style="height:66mm;"><td></td><td></td><td></td><td class="sig">${sig}</td></tr>`).join('');
   return `<div class="mt-title">KETERANGAN PINDAH SEKOLAH</div>
     <div class="mt-sub">(Keluar)</div>
-    <div class="mt-name">Nama Peserta Didik : <strong>${escapeHtml(st.name||'.....................................')}</strong> &nbsp;·&nbsp; NIS / NISN : ${escapeHtml(st.nis||'-')} / ${escapeHtml(st.nisn||'-')}</div>
+    <div class="mt-name">Nama Murid : <strong>${escapeHtml(st.name||'.....................................')}</strong> &nbsp;·&nbsp; NIS / NISN : ${escapeHtml(st.nis||'-')} / ${escapeHtml(st.nisn||'-')}</div>
     <table class="mt-tbl">
       <colgroup><col style="width:17%"><col style="width:17%"><col style="width:30%"><col style="width:36%"></colgroup>
       <thead><tr><th>Tanggal</th><th>Kelas yang Ditinggalkan</th><th>Sebab-sebab Keluar atau Atas Permintaan (Tertulis)</th><th>Tanda Tangan Kepala Sekolah, Stempel Sekolah, dan Tanda Tangan Orang Tua/Wali</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>`;
 }
-// Keterangan Pindah Sekolah (masuk): untuk peserta didik pindahan dari sekolah lain.
+// Keterangan Pindah Sekolah (masuk): untuk murid pindahan dari sekolah lain.
 function raporMutasiMasukHtml(d){
   const st=d.student||{}, sp=d.sp||{};
   const dots='..........................................................';
   const row=(n,label,val,sub)=>`<tr><td class="n">${n}</td><td class="l ${sub?'sub':''}">${label}</td><td class="c">${val===null?'':':'}</td><td>${val===null?'':val}</td></tr>`;
   const block=(first)=>`<div class="mt-in-block">
     <table class="mt-in"><tbody>
-      ${row('1.','Nama Peserta Didik', first?`<strong>${escapeHtml(st.name||dots)}</strong>`:dots)}
+      ${row('1.','Nama Murid', first?`<strong>${escapeHtml(st.name||dots)}</strong>`:dots)}
       ${row('2.','Nomor Induk / NISN', first?`${escapeHtml(st.nis||'-')} / ${escapeHtml(st.nisn||'-')}`:dots)}
       ${row('3.','Nama Sekolah Asal', dots)}
       ${row('4.','Masuk di Sekolah ini', null)}
@@ -6776,16 +6776,16 @@ function raporIdentityHtml(d){
   // Tanggal sendiri untuk halaman ini (Pengaturan); bila belum diisi memakai Tanggal Penerbitan Rapor.
   const idDate=d.identityDate||d.issueDate;
   const date=idDate?escapeHtml(formatIsoDate(idDate)):'........................';
-  return `<div class="id-title">KETERANGAN TENTANG DIRI PESERTA DIDIK</div>
+  return `<div class="id-title">KETERANGAN TENTANG DIRI MURID</div>
     <table class="id-tbl"><tbody>
-      ${row('1.','Nama Peserta Didik (Lengkap)',v(st.name))}
+      ${row('1.','Nama Murid (Lengkap)',v(st.name))}
       ${row('2.','Nomor Induk / NISN',v(st.nis)+' / '+v(st.nisn))}
       ${row('3.','Tempat, Tanggal Lahir',v(ttl))}
       ${row('4.','Jenis Kelamin',st.gender==='L'?'Laki-laki':(st.gender==='P'?'Perempuan':'-'))}
       ${row('5.','Agama',v(id.religion))}
       ${row('6.','Status dalam Keluarga',v(id.family_status))}
       ${row('7.','Anak ke',v(id.child_order))}
-      ${row('8.','Alamat Peserta Didik',v(id.address))}
+      ${row('8.','Alamat Murid',v(id.address))}
       ${row('9.','Nomor Telepon Rumah',v(id.home_phone))}
       ${row('10.','Sekolah Asal',v(id.previous_school))}
       ${hdr('11.','Diterima di sekolah ini')}
@@ -6799,10 +6799,10 @@ function raporIdentityHtml(d){
       ${hdr('15.','Pekerjaan Orang Tua')}
       ${row('','a. Ayah',v(id.father_job),true)}
       ${row('','b. Ibu',v(id.mother_job),true)}
-      ${row('16.','Nama Wali Peserta Didik',v(id.guardian_name))}
-      ${row('17.','Alamat Wali Peserta Didik',v(id.guardian_address))}
+      ${row('16.','Nama Wali Murid',v(id.guardian_name))}
+      ${row('17.','Alamat Wali Murid',v(id.guardian_address))}
       ${row('18.','Nomor Telepon Wali',v(id.guardian_phone))}
-      ${row('19.','Pekerjaan Wali Peserta Didik',v(id.guardian_job))}
+      ${row('19.','Pekerjaan Wali Murid',v(id.guardian_job))}
     </tbody></table>
     <div class="id-foot">
       <div class="id-photo">${id.photo_url?`<img src="${escapeHtml(id.photo_url)}" alt="">`:'Pas Foto<br>3 × 4'}</div>
@@ -6924,7 +6924,7 @@ async function renderRaporPreview(studentIds, classId, yearId, semester){
     if(!d.issueDate) noDate=true;
     if(!d.identityDate) noIdDate=true;
   }
-  if(noIdDate && o.identity) warns.unshift('Tanggal Keterangan Diri Peserta Didik belum diatur (Pengaturan → Tanggal Rapor). Halaman Keterangan Diri sementara memakai Tanggal Penerbitan Rapor.');
+  if(noIdDate && o.identity) warns.unshift('Tanggal Keterangan Diri Murid belum diatur (Pengaturan → Tanggal Rapor). Halaman Keterangan Diri sementara memakai Tanggal Penerbitan Rapor.');
   if(noDate && (o.identity||o.body)) warns.unshift('Tanggal penerbitan rapor belum diatur (Pengaturan → Tanggal Rapor). Pada cetakan akan tampil titik-titik untuk diisi manual.');
   const paper=PAPER_CSS[o.paper]||PAPER_CSS.A4;
   content.innerHTML=`
@@ -6954,10 +6954,10 @@ function initReportDatePanel(){
       <div class="field"><label>Tahun Pelajaran</label><select id="rd-year">${state.academicYears.map(y=>`<option value="${y.id}" ${y.id===yearId?'selected':''}>${escapeHtml(y.name||'-')}</option>`).join('')}</select></div>
       <div class="field"><label>Semester</label><select id="rd-sem"><option value="Ganjil" ${sem==='Ganjil'?'selected':''}>Ganjil</option><option value="Genap" ${sem==='Genap'?'selected':''}>Genap</option></select></div>
       <div class="field"><label>Tanggal Penerbitan Rapor <span class="muted">(isi rapor)</span></label><input type="date" id="rd-date" value="${escapeHtml(data&&data.issue_date?data.issue_date:'')}"></div>
-      <div class="field"><label>Tanggal Keterangan Diri Peserta Didik</label><input type="date" id="rd-idate" value="${escapeHtml(data&&data.identity_date?data.identity_date:'')}"></div>
+      <div class="field"><label>Tanggal Keterangan Diri Murid</label><input type="date" id="rd-idate" value="${escapeHtml(data&&data.identity_date?data.identity_date:'')}"></div>
       <button class="btn btn-primary" id="rd-save" type="button">Simpan Tanggal</button>
     </div>
-    <div class="helptext" style="margin-top:6px;">Tanggal Keterangan Diri dipakai pada tanda tangan halaman <strong>Keterangan Tentang Diri Peserta Didik</strong>. Bila dikosongkan, halaman itu memakai Tanggal Penerbitan Rapor.</div>`;
+    <div class="helptext" style="margin-top:6px;">Tanggal Keterangan Diri dipakai pada tanda tangan halaman <strong>Keterangan Tentang Diri Murid</strong>. Bila dikosongkan, halaman itu memakai Tanggal Penerbitan Rapor.</div>`;
     document.getElementById('rd-year').addEventListener('change', e=>{ yearId=e.target.value; draw(); });
     document.getElementById('rd-sem').addEventListener('change', e=>{ sem=e.target.value; draw(); });
     document.getElementById('rd-save').addEventListener('click', async ()=>{
@@ -7870,7 +7870,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.12';
+const APP_VERSION='2.0.13';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -7944,7 +7944,7 @@ function navGroupsV2(){
 }
 function navCollapsed(){ try{ return JSON.parse(localStorage.getItem('nk_nav_collapsed')||'{}'); }catch(_){ return {}; } }
 function setNavCollapsed(v){ try{ localStorage.setItem('nk_nav_collapsed', JSON.stringify(v)); }catch(_){ /* abaikan */ } }
-function goPage(id){ if(id==='dashboard'||id==='pantau') invalidateProgress(); if(id==='cp_tp') state.cptpNeedSync=true; state.currentPage=id; savePrefs(); render(); document.getElementById('sidebar').classList.remove('open'); window.scrollTo(0,0); }
+function goPage(id){ if(id==='cp_tp') state.cptpNeedSync=true; state.currentPage=id; savePrefs(); render(); document.getElementById('sidebar').classList.remove('open'); window.scrollTo(0,0); }
 function renderNavV2(){
   const nav=document.getElementById('nav');
   const keep=nav.scrollTop; nav.innerHTML='';
@@ -8089,7 +8089,7 @@ async function inChunks(table, col, ids, cols){
 function progKey(){ return [state.activeAcademicYearId,state.semester,profile&&profile.id].join('|'); }
 async function loadProgress(force){
   const key=progKey();
-  if(!force && PROG.key===key && PROG.data && Date.now()-PROG.t<90000) return PROG.data;
+  if(!force && PROG.key===key && PROG.data && Date.now()-PROG.t<300000) return PROG.data;
   if(PROG.inflight && PROG.inflight.key===key) return PROG.inflight.p;
   const p=(async()=>{
     const t0=Date.now();
