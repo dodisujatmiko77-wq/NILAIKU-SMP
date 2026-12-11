@@ -6360,6 +6360,7 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
   const tpItems=gradeItemsAll.filter(it=>it.learning_objective_id && tpPeriods.has((gradeComponentsAll.find(c=>c.id===it.grade_component_id)||{}).grade_period_id));
   const scoredItemIds=tpItems.length ? await classScoredItemIds(yearId, semester, classId, tpItems.map(it=>it.id)) : new Set();
   const results=[];
+  let komponenTakTerbaca=false;
   periodList.forEach(period=>{
     const subject=state.allSubjects.find(s=>s.id===period.subject_id);
     if(!subject) return;
@@ -6390,10 +6391,13 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
         if(vals.length){ const avg=vals.reduce((a,b)=>a+b,0)/vals.length; base += avg*(Number(gc.weight||0)/100); }
       });
     } else {
+      let legacyHit=false;
       state.components.forEach(c=>{
         const row=scoresRows.find(r=>r.subject_id===period.subject_id && r.component_id===c.id);
-        if(row) base += Number(row.value)*(Number(c.weight||0)/100);
+        if(row){ legacyHit=true; base += Number(row.value)*(Number(c.weight||0)/100); }
       });
+      // v2.0.11: ada nilai tetapi komponen penilaian tidak terbaca (RLS) -> beri tahu, jangan diam-diam 0.
+      if(!legacyHit && !(conversionsAll||[]).some(r=>r.subject_id===period.subject_id)) komponenTakTerbaca=true;
     }
     const convRow=(conversionsAll||[]).find(r=>r.subject_id===period.subject_id);
     const final = roundFinal(convRow? Number(convRow.value) : base); // v2.0.9: Nilai Akhir bulat
@@ -6426,6 +6430,7 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
       if(studentTakesSubject(studentId, subject, enrollAll, false) && emptyRowAllowed(studentId, subject)) results.push(emptyGradeRow(subject));
     });
   }
+  if(komponenTakTerbaca && !buildRaporData._warned){ buildRaporData._warned=true; toast('Komponen penilaian tidak terbaca - Nilai Akhir bisa keliru. Hubungi Admin (SQL Tahap 40).','error'); }
   results.sort((a,b)=>compareSubjectNames(a.subjectName,b.subjectName));
   return results;
 }
@@ -7825,7 +7830,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.10';
+const APP_VERSION='2.0.11';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
