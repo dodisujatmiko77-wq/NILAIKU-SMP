@@ -6328,9 +6328,44 @@ async function classScoredItemIds(yearId, semester, classId, itemIds){
 }
 // opts.includeEmpty (dipakai Rapor Digital/cetak): semua mapel aktif yang diikuti murid tetap tampil;
 // mapel yang belum punya nilai ditampilkan dengan kolom nilai & capaian kosong.
+// v2.0.12: ambil data nilai SATU KELAS sekali (bukan per siswa) agar Leger/cetak massal tidak
+// membanjiri log & kuota Supabase. Hasilnya dipakai buildRaporData lewat opts.pre.
+async function preloadClassRapor(classId, yearId, semester, studentIds){
+  const base=(t)=>()=>sb.from(t).select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('class_id',classId).order('id');
+  const ids=[...studentIds];
+  const [per,sc,cv,ds]=await Promise.all([
+    fetchAllRows(()=>sb.from('grade_periods').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('class_id',classId).order('id')),
+    fetchAllRows(base('scores')), fetchAllRows(base('conversions')), fetchAllRows(base('descriptions'))]);
+  for(const r of [per,sc,cv,ds]) if(r.error) throw r.error;
+  let enroll=[];
+  for(let i=0;i<ids.length;i+=100){
+    const r=await fetchAllRows(()=>sb.from('student_subjects').select('*').eq('academic_year_id',yearId).eq('semester',semester).in('student_id',ids.slice(i,i+100)).order('id'));
+    if(r.error) throw r.error;
+    enroll=enroll.concat(r.data||[]);
+  }
+  let comps=[], items=[];
+  const pIds=(per.data||[]).map(p=>p.id);
+  for(let i=0;i<pIds.length;i+=100){
+    const r=await fetchAllRows(()=>sb.from('grade_components').select('*').in('grade_period_id',pIds.slice(i,i+100)).order('id'));
+    if(r.error) throw r.error;
+    comps=comps.concat(r.data||[]);
+  }
+  const cIds=comps.map(c=>c.id);
+  for(let i=0;i<cIds.length;i+=100){
+    const r=await fetchAllRows(()=>sb.from('grade_component_items').select('*').in('grade_component_id',cIds.slice(i,i+100)).order('id'));
+    if(r.error) throw r.error;
+    items=items.concat(r.data||[]);
+  }
+  return {periods:per.data||[], scores:sc.data||[], conversions:cv.data||[], descriptions:ds.data||[], enroll, comps, items};
+}
 async function buildRaporData(studentId, classId, yearId, semester, opts={}){
   // v1.68: galat dilempar (dulu diabaikan → mapel hilang diam-diam dari rapor/leger).
-  const firstRes = await Promise.all([
+  const pre=opts.pre||null;
+  const firstRes = pre ? [
+    {data:pre.periods}, {data:pre.scores.filter(r=>r.student_id===studentId)},
+    {data:pre.conversions.filter(r=>r.student_id===studentId)}, {data:pre.descriptions.filter(r=>r.student_id===studentId)},
+    {data:pre.enroll.filter(r=>r.student_id===studentId)}
+  ] : await Promise.all([
     sb.from('grade_periods').select('*').eq('academic_year_id', yearId).eq('semester', semester).eq('class_id', classId),
     sb.from('scores').select('*').eq('academic_year_id', yearId).eq('semester', semester).eq('class_id', classId).eq('student_id', studentId),
     sb.from('conversions').select('*').eq('academic_year_id', yearId).eq('semester', semester).eq('class_id', classId).eq('student_id', studentId),
@@ -6344,7 +6379,9 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
   const scoresRows=scoresAll||[];
   let gradeComponentsAll=[], gradeItemsAll=[];
   const periodIds=periodList.map(p=>p.id);
-  if(periodIds.length){
+  if(pre){
+    gradeComponentsAll=pre.comps; gradeItemsAll=pre.items;
+  } else if(periodIds.length){
     const {data:gc,error:gcErr}=await fetchAllRows(()=>sb.from('grade_components').select('*').in('grade_period_id', periodIds).order('id'));
     if(gcErr) throw gcErr;
     gradeComponentsAll=gc||[];
@@ -6442,13 +6479,13 @@ function emptyRowAllowed(studentId, subject){
   return !!(identityOf(studentId)||{}).religion;
 }
 
-async function fetchRaporFull(studentId, classId, yearId, semester){
+async function fetchRaporFull(studentId, classId, yearId, semester, pre){
   const student=state.students.find(s=>s.id===studentId);
   const kelas=state.allClasses.find(c=>c.id===classId);
   const tahun=state.academicYears.find(y=>y.id===yearId);
 
   const [grades, schoolProfileRes, attendanceRes, ekskulRes, achievementRes, noteRes, homeroomRes, statusRes, kokurikulerRes, promotionRes, issueRes, themesRes, photoRes] = await Promise.all([
-    buildRaporData(studentId, classId, yearId, semester, {includeEmpty:true}),
+    buildRaporData(studentId, classId, yearId, semester, {includeEmpty:true, pre}),
     sb.from('school_profile').select('*').eq('id',1).maybeSingle(),
     sb.from('student_attendance').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('student_id',studentId).maybeSingle(),
     sb.from('student_extracurriculars').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('student_id',studentId),
@@ -6868,10 +6905,12 @@ async function renderRaporPreview(studentIds, classId, yearId, semester){
   if(studentIds.length>1 && !confirm(`Siapkan ${studentIds.length} rapor untuk dicetak? Proses bisa memakan waktu beberapa saat.`)) return;
   const content=document.getElementById('content');
   let pagesHtml='', warns=[], noDate=false, noIdDate=false; const bodyDocs=[];
+  let pre;
+  if(studentIds.length>1){ try{ pre=await preloadClassRapor(classId, yearId, semester, studentIds); }catch(e){ pre=undefined; } }
   for(let i=0;i<studentIds.length;i++){
     content.innerHTML=`<div class="panel"><div class="empty-state">Menyiapkan rapor ${i+1} dari ${studentIds.length}...</div></div>`;
     let d;
-    try{ d=await fetchRaporFull(studentIds[i], classId, yearId, semester); }
+    try{ d=await fetchRaporFull(studentIds[i], classId, yearId, semester, pre); }
     catch(e){ toast('Gagal menyiapkan rapor: '+errMsg(e),'err'); renderRaporSiswa(); return; }
     if(state.currentPage!=='rapor_siswa') return;
     pagesHtml+=raporPagesHtml(d,o,bodyDocs.length); if(o.body) bodyDocs.push(d);
@@ -7437,8 +7476,9 @@ async function loadLeger(classId, yearId, semester){
   const perStudent=[];
   const legerKey=yearId+'|'+semester+'|'+classId;
   try{
+    const pre=await preloadClassRapor(classId, yearId, semester, list.map(s=>s.id));
     for(const s of list){
-      const grades=await buildRaporData(s.id, classId, yearId, semester);
+      const grades=await buildRaporData(s.id, classId, yearId, semester, {pre});
       if(state.currentPage!=='leger' || legerKey!==state.activeAcademicYearId+'|'+state.semester+'|'+state.activeClassId) return; // halaman/pilihan berganti
       perStudent.push({student:s, grades});
     }
@@ -7830,7 +7870,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.11';
+const APP_VERSION='2.0.12';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
