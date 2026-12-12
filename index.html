@@ -3583,7 +3583,7 @@ function renderInput(){
       sub(2,`${stuSeen.size} siswa, ${usable.length} kolom nilai; ${rows.length} nilai baru/berubah${same?`, ${same} sama`:''}`);
       step(2,'done');
       if(!rows.length){ sub(3,'tidak ada nilai yang perlu disimpan'); report(0, same, 0); return; }
-      // 5. Simpan: cari lalu update/insert per nilai (tidak bergantung pada inferensi ON CONFLICT PostgREST).
+      // 5. Simpan per kelompok (v2.0.19); cadangan: cari lalu update/insert per nilai seperti versi lama.
       step(3,'run'); $('imp-bar').hidden=false;
       const base={academic_year_id:state.activeAcademicYearId, semester:state.semester, class_id:state.activeClassId, subject_id:state.activeSubjectId};
       let saved=0, done=0; const savedKeys=[];
@@ -3601,9 +3601,45 @@ function renderInput(){
         if(err) problems.push(`Baris ${r.ln} (${r.stu.name}), ${r.c.name}: gagal disimpan — ${errMsg(err)}`); else { saved++; savedKeys.push({stu:r.stu.id, key:r.c.key}); }
         tick(r);
       };
-      // 3 penyimpanan berjalan bersamaan agar lebih cepat; setiap nilai berdiri sendiri (siswa × kolom berbeda).
-      let next=0;
-      await Promise.all([0,1,2].map(async()=>{ while(next<rows.length){ const r=rows[next++]; await saveOne(r); } }));
+      // v2.0.19: simpan per kelompok (dulu 2 permintaan per nilai -> impor lambat & log membengkak).
+      // Baris yang sudah ada dicari SEKALI dari server; nilai baru di-insert 100 per permintaan,
+      // nilai berubah di-upsert berdasarkan id (kunci utama). Bila satu kelompok ditolak, nilai di
+      // kelompok itu disimpan satu per satu dengan cara lama agar laporan galat per baris tetap akurat.
+      const keyOf=(stuId,match)=>stuId+'|'+Object.entries(match).map(([k,v])=>k+'='+v).join('&');
+      const dedup=new Map(); rows.forEach(r=>dedup.set(keyOf(r.stu.id,r.c.match), r)); // baris NIS kembar: yang terakhir dipakai
+      const dupCount=rows.length-dedup.size;
+      if(dupCount) problems.push(`${dupCount} nilai muncul lebih dari sekali (NIS kembar di berkas) — yang dipakai nilai pada baris paling bawah.`);
+      const uniq=[...dedup.values()];
+      const ex=await fetchAllRows(()=>sb.from('scores').select('id,student_id,grade_component_item_id,component_id').match(base).order('id'));
+      const fallbackAll=async list=>{ for(const r of list) await saveOne(r); };
+      if(ex.error){
+        await fallbackAll(uniq); // gagal membaca baris lama: pakai cara lama (aman)
+      } else {
+        const exMap=new Map(); const multi=new Set();
+        (ex.data||[]).forEach(row=>{
+          [row.grade_component_item_id?{grade_component_item_id:row.grade_component_item_id}:null, row.component_id?{component_id:row.component_id}:null].filter(Boolean).forEach(m=>{
+            const k=keyOf(row.student_id,m); if(exMap.has(k)) multi.add(k); else exMap.set(k,row.id);
+          });
+        });
+        const ins=[], upd=[], single=[];
+        uniq.forEach(r=>{ const k=keyOf(r.stu.id,r.c.match); if(multi.has(k)) single.push(r); else if(exMap.has(k)) upd.push({r,id:exMap.get(k)}); else ins.push(r); });
+        const okBatch=list=>list.forEach(r=>{ saved++; savedKeys.push({stu:r.stu.id, key:r.c.key}); done++; });
+        const showProgress=r=>{ const pct=Math.round(100*done/rows.length); const f=$('imp-bar-fill'); if(f) f.style.width=pct+'%'; sub(3,`${done} / ${rows.length} (${pct}%)`); if(r) now(`Menyimpan: ${r.stu.name} — ${r.c.name} …`); };
+        for(let i=0;i<ins.length;i+=100){
+          const part=ins.slice(i,i+100);
+          showProgress(part[0]);
+          const {error}=await sb.from('scores').insert(part.map(r=>({...base, student_id:r.stu.id, ...r.c.extra, value:r.value})));
+          if(error) await fallbackAll(part); else okBatch(part);
+        }
+        for(let i=0;i<upd.length;i+=100){
+          const part=upd.slice(i,i+100);
+          showProgress(part[0].r);
+          const {error}=await sb.from('scores').upsert(part.map(({r,id})=>({id, ...base, student_id:r.stu.id, ...r.c.extra, value:r.value})),{onConflict:'id'});
+          if(error) await fallbackAll(part.map(x=>x.r)); else okBatch(part.map(x=>x.r));
+        }
+        await fallbackAll(single); // baris ganda di database: cara lama melaporkan galatnya per baris
+      }
+      { done=rows.length; const f=$('imp-bar-fill'); if(f) f.style.width='100%'; sub(3,`${rows.length} / ${rows.length} (100%)`); }
       now('Memuat ulang tabel nilai…');
       await loadContextDataQuiet(); draw();
       // Tandai kotak yang baru tersimpan di tabel.
@@ -7915,7 +7951,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.18';
+const APP_VERSION='2.0.19';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
