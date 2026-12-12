@@ -353,8 +353,8 @@
   .id-tbl td.n{width:9mm;} .id-tbl td.l{width:58mm;} .id-tbl td.c{width:4mm;}
   .id-tbl td.sub{padding-left:9mm;}
   .id-foot{display:flex; justify-content:space-between; align-items:flex-end; margin-top:7mm; font-size:11pt;}
-  /* v2.0.17: pas foto sejajar dengan awal kolom isian (9mm nomor + 58mm label + 4mm titik dua = 71mm dari kiri) */
-  .id-photo{margin-left:71mm; flex-shrink:0; width:30mm; height:40mm; border:0.3mm solid #000; display:flex; align-items:center; justify-content:center; text-align:center; font-size:10pt; overflow:hidden;}
+  /* v2.0.18: pas foto 40mm dari tepi kiri (v2.0.17 = 71mm terasa kurang pas) */
+  .id-photo{margin-left:40mm; flex-shrink:0; width:30mm; height:40mm; border:0.3mm solid #000; display:flex; align-items:center; justify-content:center; text-align:center; font-size:10pt; overflow:hidden;}
   .id-photo img{width:100%; height:100%; object-fit:cover;}
   .id-sign{text-align:center; min-width:70mm;}
   .sc-wrap{padding-top:6mm;}
@@ -7915,7 +7915,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.17';
+const APP_VERSION='2.0.18';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
