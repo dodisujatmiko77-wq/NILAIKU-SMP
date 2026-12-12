@@ -1529,25 +1529,15 @@ function subscribeMaster(){
     })
     .subscribe();
 }
+// v2.0.21: langganan Realtime untuk tabel nilai DIHENTIKAN. Terbukti (pg_stat_statements 12 Des 2026)
+// pembacaan WAL Realtime = beban CPU terbesar (~6 jam CPU) dan tiap nilai tersimpan memicu pemuatan
+// ulang 7-8 tabel di layar pengguna lain. Data kelas-mapel tetap dimuat saat halaman/kelas/mapel dibuka
+// dan saat Segarkan; ringkasan Dasbor ditandai usang saat aplikasi ini sendiri menulis data nilai.
 function subscribeContext(){
-  if(ctxChannel) sb.removeChannel(ctxChannel);
-  const on=(ch,t)=>ch.on('postgres_changes', {event:'*', schema:'public', table:t}, payload=>{ invalidateProgress(); /* v2.0.13: ringkasan Dasbor/Pantau dimuat ulang hanya bila data berubah */ if(ctxEventRelevant(t,payload)) scheduleCtxRefresh(); });
-  let ch=sb.channel('nilaiku-ctx-'+ctxKey());
-  ['scores','conversions','descriptions','grade_periods','grade_components','grade_component_items'].forEach(t=>{ ch=on(ch,t); });
-  ctxChannel=ch.subscribe();
+  if(ctxChannel){ sb.removeChannel(ctxChannel); ctxChannel=null; }
 }
 // v1.68: halaman yang memakai data kelas–mapel aktif (bilah konteks).
 const CTX_PAGES=['dashboard','komponen','input','konversi','simulasi','akhir','rekap','analisis','deskripsi','export','kktp'];
-// Perubahan di kelas/mapel/semester lain tidak perlu memuat ulang layar guru ini.
-function ctxEventRelevant(table, payload){
-  const r=(payload && payload.new && Object.keys(payload.new).length) ? payload.new : ((payload && payload.old) || {});
-  const differs=(col,v)=>r[col]!==undefined && r[col]!==null && String(r[col])!==String(v);
-  if(['scores','conversions','descriptions','grade_periods'].includes(table)){
-    if(differs('academic_year_id',state.activeAcademicYearId) || differs('semester',state.semester) || differs('class_id',state.activeClassId) || differs('subject_id',state.activeSubjectId)) return false;
-  }
-  if(table==='grade_components' && state.gradePeriod && differs('grade_period_id',state.gradePeriod.id)) return false;
-  return true;
-}
 // Sedang mengetik di kotak isian halaman, atau jendela (modal) terbuka: tunda pemuatan ulang layar.
 function uiBusy(){
   if(document.getElementById('modal-overlay')?.classList.contains('show')) return true;
@@ -1555,17 +1545,6 @@ function uiBusy(){
   if(!a || !a.closest || !a.closest('#content')) return false;
   if(a.tagName==='TEXTAREA') return true;
   return a.tagName==='INPUT' && !['checkbox','radio','button','submit','file'].includes(a.type);
-}
-let ctxRefreshTimer=null;
-function scheduleCtxRefresh(delay=800){
-  clearTimeout(ctxRefreshTimer);
-  ctxRefreshTimer=setTimeout(async()=>{
-    if(uiBusy()){ scheduleCtxRefresh(1500); return; }
-    const ok=await loadContextDataQuiet();
-    if(!ok || !CTX_PAGES.includes(state.currentPage)) return;
-    if(uiBusy()){ scheduleCtxRefresh(1500); return; }
-    render();
-  }, delay);
 }
 let masterRefreshTimer=null, ctxInflight=null;
 // v1.68: banyak perubahan beruntun (mis. impor siswa) cukup memuat ulang sekali, dan tidak saat mengetik.
@@ -1597,6 +1576,7 @@ async function boot(){
   recoveryMode=/type=recovery/.test(urlHash);
   const recoveryLinkFailed=/error_code=otp_expired|error=access_denied/.test(urlHash);
   sb=window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {auth:{persistSession:true, autoRefreshToken:true}});
+  markProgressOnWrite(sb);
   const {data:{session:s}} = await sb.auth.getSession();
   session=s;
   if(/access_token|error_description|type=recovery/.test(urlHash)) history.replaceState(null, '', location.pathname+location.search);
@@ -7968,7 +7948,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.20';
+const APP_VERSION='2.0.21';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -8283,6 +8263,19 @@ async function loadProgress(force){
   try{ return await p; } finally{ if(PROG.inflight && PROG.inflight.key===key) PROG.inflight=null; }
 }
 function invalidateProgress(){ PROG.data=null; PROG.key=null; }
+// v2.0.21: tanpa Realtime untuk tabel nilai, ringkasan Dasbor/Pantau ditandai usang setiap kali
+// aplikasi ini menulis ke tabel yang memengaruhinya (simpan nilai, impor, deskripsi, penugasan, dll.).
+const PROG_WRITE_TABLES=new Set(['scores','conversions','descriptions','grade_periods','grade_components','grade_component_items','teacher_assignments','homeroom_assignments','student_subjects','report_status','learning_objectives','learning_outcomes']);
+function markProgressOnWrite(client){
+  const orig=client.from.bind(client);
+  client.from=table=>{
+    const q=orig(table);
+    if(PROG_WRITE_TABLES.has(table)) ['insert','update','upsert','delete'].forEach(m=>{
+      const fn=q[m]; if(typeof fn==='function') q[m]=(...args)=>{ invalidateProgress(); return fn.apply(q,args); };
+    });
+    return q;
+  };
+}
 async function openPair(classId, subjectId, page){
   state.activeClassId=classId; state.activeSubjectId=subjectId; savePrefs();
   await loadContextData(); goPage(page);
