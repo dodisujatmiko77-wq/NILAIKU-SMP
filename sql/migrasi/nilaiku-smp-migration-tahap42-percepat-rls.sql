@@ -14,6 +14,9 @@
 -- =====================================================================
 
 begin;  -- seluruh perubahan dalam satu transaksi: berhasil semua atau tidak sama sekali
+-- Bila tabel sedang dipakai, jangan menunggu lama: gagal cepat (lalu ulangi saat sepi), bukan menggantung.
+set local lock_timeout = '8s';
+set local statement_timeout = '60s';
 
 -- A. Fungsi bantu (SECURITY DEFINER, hasil dihitung sekali per query lewat "(select ...)")
 create or replace function public.has_homeroom_assignment()
