@@ -1362,6 +1362,23 @@ async function loadPrintLevels(){
 
 /* ================= DATA LOAD ================= */
 // Supabase mengembalikan paling banyak 1000 baris per permintaan; ambil per halaman sampai habis.
+// v2.0.20: ambil semua baris per 1000 memakai "setelah id terakhir" (keyset), bukan lompat N baris
+// (OFFSET). Dengan OFFSET, database menelusuri ulang semua baris yang dilewati di setiap halaman
+// (47 rb baris nilai -> ~1,1 juta baris diperiksa) sehingga Dasbor lambat & anggaran Disk IO habis.
+// Syarat: query diurutkan HANYA dengan .order('id') dan kolom id ikut dipilih.
+async function fetchAllById(makeQuery, page=1000){
+  let all=[], last=null;
+  for(;;){
+    let q=makeQuery();
+    if(last!==null) q=q.gt('id', last);
+    const {data,error}=await q.limit(page);
+    if(error) return {data:all.length?all:null, error};
+    const rows=data||[];
+    all=all.concat(rows);
+    if(rows.length<page) return {data:all, error:null};
+    last=rows[rows.length-1].id;
+  }
+}
 async function fetchAllRows(makeQuery, page=1000){
   let all=[];
   for(let from=0;;from+=page){
@@ -1393,7 +1410,7 @@ async function loadMaster(){
     fetchAllRows(()=>sb.from('learning_objectives').select('*').order('sequence').order('id')),
     // photo_url sengaja tidak dimuat di sini (data gambar besar); diambil per siswa saat dibutuhkan.
     fetchAllRows(()=>sb.from('student_identity').select('student_id,birth_place,birth_date,religion,family_status,child_order,address,home_phone,previous_school,admitted_class,admitted_date,entry_year,father_name,mother_name,parent_address,parent_phone,father_job,mother_job,guardian_name,guardian_address,guardian_phone,guardian_job,student_status,updated_at,updated_by').order('student_id')),
-    fetchAllRows(()=>sb.from('student_class_history').select('academic_year_id,student_id,class_id').order('id')),
+    fetchAllById(()=>sb.from('student_class_history').select('id,academic_year_id,student_id,class_id').order('id')),
   ]);
   // v1.69: bila satu permintaan gagal, data sebelumnya tetap dipakai (jangan diganti kosong / sebagian)
   // dan pengguna diberi tahu. Dulu galat diabaikan sehingga daftar siswa bisa terpotong tanpa tanda.
@@ -1436,10 +1453,10 @@ async function fetchContextData(){
   const f=q=>q.eq('academic_year_id',Y).eq('semester',S).eq('class_id',C);
   const [gp, sc, cv, ds, ss] = await Promise.all([
     f(sb.from('grade_periods').select('*')).eq('subject_id',M).maybeSingle(),
-    fetchAllRows(()=>f(sb.from('scores').select('*')).eq('subject_id',M).order('id')),
-    fetchAllRows(()=>f(sb.from('conversions').select('*')).eq('subject_id',M).order('id')),
-    fetchAllRows(()=>f(sb.from('descriptions').select('*')).eq('subject_id',M).order('id')),
-    fetchAllRows(()=>f(sb.from('student_subjects').select('*')).order('id')),
+    fetchAllById(()=>f(sb.from('scores').select('*')).eq('subject_id',M).order('id')),
+    fetchAllById(()=>f(sb.from('conversions').select('*')).eq('subject_id',M).order('id')),
+    fetchAllById(()=>f(sb.from('descriptions').select('*')).eq('subject_id',M).order('id')),
+    fetchAllById(()=>f(sb.from('student_subjects').select('*')).order('id')),
   ]);
   const err=gp.error||sc.error||cv.error||ds.error||ss.error;
   if(err) throw err;
@@ -2809,7 +2826,7 @@ async function applySchoolScheme(scheme, yearId, semester, replace, sourcePeriod
   const btn=document.getElementById('cmp-all-apply'); if(btn) btn.disabled=true;
   try{
     msg('Memeriksa periode dan komponen yang sudah ada…');
-    const {data:periods,error:pErr}=await fetchAllRows(()=>sb.from('grade_periods').select('*').eq('academic_year_id',yearId).eq('semester',semester).order('id'));
+    const {data:periods,error:pErr}=await fetchAllById(()=>sb.from('grade_periods').select('*').eq('academic_year_id',yearId).eq('semester',semester).order('id'));
     if(pErr) throw pErr;
     const key=(c,x)=>c+'|'+x;
     const byKey=new Map((periods||[]).map(r=>[key(r.class_id,r.subject_id),r]));
@@ -2820,7 +2837,7 @@ async function applySchoolScheme(scheme, yearId, semester, replace, sourcePeriod
     // komponen yang sudah ada pada periode terbuka
     let comps=[];
     for(const ids of chunk(open.map(r=>r.id),150)){
-      const {data,error}=await fetchAllRows(()=>sb.from('grade_components').select('id,grade_period_id').in('grade_period_id',ids).order('id'));
+      const {data,error}=await fetchAllById(()=>sb.from('grade_components').select('id,grade_period_id').in('grade_period_id',ids).order('id'));
       if(error) throw error; comps=comps.concat(data||[]);
     }
     const compsOf=new Map(); comps.forEach(c=>{ (compsOf.get(c.grade_period_id)||compsOf.set(c.grade_period_id,[]).get(c.grade_period_id)).push(c.id); });
@@ -2833,13 +2850,13 @@ async function applySchoolScheme(scheme, yearId, semester, replace, sourcePeriod
       const compIds=periodRows.flatMap(r=>compsOf.get(r.id)||[]);
       let items=[];
       for(const ids of chunk(compIds,150)){
-        const {data,error}=await fetchAllRows(()=>sb.from('grade_component_items').select('id,grade_component_id').in('grade_component_id',ids).order('id'));
+        const {data,error}=await fetchAllById(()=>sb.from('grade_component_items').select('id,grade_component_id').in('grade_component_id',ids).order('id'));
         if(error) throw error; items=items.concat(data||[]);
       }
       const periodOfComp=new Map(comps.map(c=>[c.id,c.grade_period_id]));
       const periodOfItem=new Map(items.map(it=>[it.id,periodOfComp.get(it.grade_component_id)]));
       for(const ids of chunk(items.map(it=>it.id),100)){
-        const {data,error}=await fetchAllRows(()=>sb.from('scores').select('id,grade_component_item_id').in('grade_component_item_id',ids).order('id'));
+        const {data,error}=await fetchAllById(()=>sb.from('scores').select('id,grade_component_item_id').in('grade_component_item_id',ids).order('id'));
         if(error) throw error; (data||[]).forEach(r=>found.add(periodOfItem.get(r.grade_component_item_id)));
       }
       return found;
@@ -3610,7 +3627,7 @@ function renderInput(){
       const dupCount=rows.length-dedup.size;
       if(dupCount) problems.push(`${dupCount} nilai muncul lebih dari sekali (NIS kembar di berkas) — yang dipakai nilai pada baris paling bawah.`);
       const uniq=[...dedup.values()];
-      const ex=await fetchAllRows(()=>sb.from('scores').select('id,student_id,grade_component_item_id,component_id').match(base).order('id'));
+      const ex=await fetchAllById(()=>sb.from('scores').select('id,student_id,grade_component_item_id,component_id').match(base).order('id'));
       const fallbackAll=async list=>{ for(const r of list) await saveOne(r); };
       if(ex.error){
         await fallbackAll(uniq); // gagal membaca baris lama: pakai cara lama (aman)
@@ -6389,7 +6406,7 @@ async function classScoredItemIds(yearId, semester, classId, itemIds){
   const found=new Set();
   for(let i=0;i<itemIds.length;i+=100){
     const ids=itemIds.slice(i,i+100);
-    const {data,error}=await fetchAllRows(()=>sb.from('scores').select('id,grade_component_item_id').eq('academic_year_id',yearId).eq('semester',semester).eq('class_id',classId).in('grade_component_item_id',ids).order('id'));
+    const {data,error}=await fetchAllById(()=>sb.from('scores').select('id,grade_component_item_id').eq('academic_year_id',yearId).eq('semester',semester).eq('class_id',classId).in('grade_component_item_id',ids).order('id'));
     if(error) throw error;
     (data||[]).forEach(r=>found.add(r.grade_component_item_id));
   }
@@ -6404,25 +6421,25 @@ async function preloadClassRapor(classId, yearId, semester, studentIds){
   const base=(t)=>()=>sb.from(t).select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('class_id',classId).order('id');
   const ids=[...studentIds];
   const [per,sc,cv,ds]=await Promise.all([
-    fetchAllRows(()=>sb.from('grade_periods').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('class_id',classId).order('id')),
+    fetchAllById(()=>sb.from('grade_periods').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('class_id',classId).order('id')),
     fetchAllRows(base('scores')), fetchAllRows(base('conversions')), fetchAllRows(base('descriptions'))]);
   for(const r of [per,sc,cv,ds]) if(r.error) throw r.error;
   let enroll=[];
   for(let i=0;i<ids.length;i+=100){
-    const r=await fetchAllRows(()=>sb.from('student_subjects').select('*').eq('academic_year_id',yearId).eq('semester',semester).in('student_id',ids.slice(i,i+100)).order('id'));
+    const r=await fetchAllById(()=>sb.from('student_subjects').select('*').eq('academic_year_id',yearId).eq('semester',semester).in('student_id',ids.slice(i,i+100)).order('id'));
     if(r.error) throw r.error;
     enroll=enroll.concat(r.data||[]);
   }
   let comps=[], items=[];
   const pIds=(per.data||[]).map(p=>p.id);
   for(let i=0;i<pIds.length;i+=100){
-    const r=await fetchAllRows(()=>sb.from('grade_components').select('*').in('grade_period_id',pIds.slice(i,i+100)).order('id'));
+    const r=await fetchAllById(()=>sb.from('grade_components').select('*').in('grade_period_id',pIds.slice(i,i+100)).order('id'));
     if(r.error) throw r.error;
     comps=comps.concat(r.data||[]);
   }
   const cIds=comps.map(c=>c.id);
   for(let i=0;i<cIds.length;i+=100){
-    const r=await fetchAllRows(()=>sb.from('grade_component_items').select('*').in('grade_component_id',cIds.slice(i,i+100)).order('id'));
+    const r=await fetchAllById(()=>sb.from('grade_component_items').select('*').in('grade_component_id',cIds.slice(i,i+100)).order('id'));
     if(r.error) throw r.error;
     items=items.concat(r.data||[]);
   }
@@ -6452,12 +6469,12 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
   if(pre){
     gradeComponentsAll=pre.comps; gradeItemsAll=pre.items;
   } else if(periodIds.length){
-    const {data:gc,error:gcErr}=await fetchAllRows(()=>sb.from('grade_components').select('*').in('grade_period_id', periodIds).order('id'));
+    const {data:gc,error:gcErr}=await fetchAllById(()=>sb.from('grade_components').select('*').in('grade_period_id', periodIds).order('id'));
     if(gcErr) throw gcErr;
     gradeComponentsAll=gc||[];
     const gcIds=gradeComponentsAll.map(c=>c.id);
     if(gcIds.length){
-      const {data:gi,error:giErr}=await fetchAllRows(()=>sb.from('grade_component_items').select('*').in('grade_component_id', gcIds).order('id'));
+      const {data:gi,error:giErr}=await fetchAllById(()=>sb.from('grade_component_items').select('*').in('grade_component_id', gcIds).order('id'));
       if(giErr) throw giErr;
       gradeItemsAll=gi||[];
     }
@@ -7649,7 +7666,7 @@ async function applyPromotions(yearId, btn){
     return;
   }
   const msg=(h,c)=>{ const out=document.getElementById('kn-apply-result'); if(out) out.innerHTML=`<div class="${c||'info-note'}" style="margin:0;">${h}</div>`; };
-  const {data,error}=await fetchAllRows(()=>sb.from('student_promotions').select('*').eq('academic_year_id', yearId).order('id'));
+  const {data,error}=await fetchAllById(()=>sb.from('student_promotions').select('*').eq('academic_year_id', yearId).order('id'));
   if(error){ toast('Gagal memuat keputusan: '+errMsg(error),'err'); return; }
   const cName=id=>(state.allClasses.find(c=>c.id===id)||{}).name||'-';
   const stu=id=>state.students.find(s=>s.id===id);
@@ -7951,7 +7968,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.19';
+const APP_VERSION='2.0.20';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -8165,7 +8182,7 @@ async function inChunks(table, col, ids, cols){
   let out=[];
   for(let i=0;i<ids.length;i+=150){
     const part=ids.slice(i,i+150);
-    const r=await fetchAllRows(()=>sb.from(table).select(cols).in(col, part).order('id'));
+    const r=await fetchAllById(()=>sb.from(table).select(cols).in(col, part).order('id'));
     if(r.error) throw r.error;
     out=out.concat(r.data||[]);
   }
@@ -8185,13 +8202,13 @@ async function loadProgress(force){
     const f=q=>{ q=q.eq('academic_year_id',Y).eq('semester',S); return teacher? q.in('class_id', myClassIds.length?myClassIds:['-']) : q; };
     const safe=r=>(r && !r.error ? (r.data||[]) : null);
     const [asgR, hrR, gpR, ssR, dsR, scR, rsR, prR, rdR] = await Promise.all([
-      teacher? {data:myAsg} : fetchAllRows(()=>f(sb.from('teacher_assignments').select('id,teacher_id,class_id,subject_id')).order('id')),
-      teacher? {data:state.homeroomAssignments.filter(a=>a.academic_year_id===Y && a.semester===S)} : fetchAllRows(()=>f(sb.from('homeroom_assignments').select('id,teacher_id,class_id')).order('id')),
-      fetchAllRows(()=>f(sb.from('grade_periods').select('id,class_id,subject_id,status')).order('id')),
-      fetchAllRows(()=>f(sb.from('student_subjects').select('id,student_id,class_id,subject_id')).order('id')),
-      fetchAllRowsPar(()=>f(sb.from('descriptions').select('id,student_id,class_id,subject_id,text')).order('id')),
-      fetchAllRowsPar(()=>f(sb.from('scores').select('id,student_id,class_id,subject_id,grade_component_item_id')).order('id')),
-      fetchAllRows(()=>f(sb.from('report_status').select('id,student_id,class_id,status')).order('id')),
+      teacher? {data:myAsg} : fetchAllById(()=>f(sb.from('teacher_assignments').select('id,teacher_id,class_id,subject_id')).order('id')),
+      teacher? {data:state.homeroomAssignments.filter(a=>a.academic_year_id===Y && a.semester===S)} : fetchAllById(()=>f(sb.from('homeroom_assignments').select('id,teacher_id,class_id')).order('id')),
+      fetchAllById(()=>f(sb.from('grade_periods').select('id,class_id,subject_id,status')).order('id')),
+      fetchAllById(()=>f(sb.from('student_subjects').select('id,student_id,class_id,subject_id')).order('id')),
+      fetchAllById(()=>f(sb.from('descriptions').select('id,student_id,class_id,subject_id,text')).order('id')),
+      fetchAllById(()=>f(sb.from('scores').select('id,student_id,class_id,subject_id,grade_component_item_id')).order('id')),
+      fetchAllById(()=>f(sb.from('report_status').select('id,student_id,class_id,status')).order('id')),
       (effectiveCanEdit()||isKepsek())? fetchAllRows(()=>sb.from('profiles').select('id,name,email,role,is_active,phone,nip,created_at').order('name').order('id')) : {data:[]},
       sb.from('report_settings').select('issue_date').eq('academic_year_id',Y).eq('semester',S).maybeSingle(),
     ]);
