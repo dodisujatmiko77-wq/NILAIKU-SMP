@@ -6479,6 +6479,16 @@ function emptyRowAllowed(studentId, subject){
   return !!(identityOf(studentId)||{}).religion;
 }
 
+// v2.0.15: data yang sama untuk semua murid satu kelas (profil sekolah, wali kelas, tanggal rapor, tema)
+// disimpan 60 detik agar cetak rapor tidak mengulang permintaan yang sama untuk tiap murid.
+const sharedRaporCache=new Map();
+function sharedOnce(key, make){
+  const hit=sharedRaporCache.get(key);
+  if(hit && Date.now()-hit.at<60000) return hit.p;
+  const p=Promise.resolve(make()).then(r=>{ if(r && r.error) sharedRaporCache.delete(key); return r; }, e=>{ sharedRaporCache.delete(key); throw e; });
+  sharedRaporCache.set(key,{at:Date.now(), p});
+  return p;
+}
 async function fetchRaporFull(studentId, classId, yearId, semester, pre){
   const student=state.students.find(s=>s.id===studentId);
   const kelas=state.allClasses.find(c=>c.id===classId);
@@ -6486,17 +6496,17 @@ async function fetchRaporFull(studentId, classId, yearId, semester, pre){
 
   const [grades, schoolProfileRes, attendanceRes, ekskulRes, achievementRes, noteRes, homeroomRes, statusRes, kokurikulerRes, promotionRes, issueRes, themesRes, photoRes] = await Promise.all([
     buildRaporData(studentId, classId, yearId, semester, {includeEmpty:true, pre}),
-    sb.from('school_profile').select('*').eq('id',1).maybeSingle(),
+    sharedOnce('sp', ()=>sb.from('school_profile').select('*').eq('id',1).maybeSingle()),
     sb.from('student_attendance').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('student_id',studentId).maybeSingle(),
     sb.from('student_extracurriculars').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('student_id',studentId),
     sb.from('achievements').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('student_id',studentId).order('achieved_date',{ascending:false}),
     sb.from('homeroom_notes').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('student_id',studentId).maybeSingle(),
-    sb.from('homeroom_assignments').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('class_id',classId),
+    sharedOnce('ha|'+yearId+'|'+semester+'|'+classId, ()=>sb.from('homeroom_assignments').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('class_id',classId)),
     sb.from('report_status').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('student_id',studentId).maybeSingle(),
     sb.from('kokurikuler_notes').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('student_id',studentId).maybeSingle(),
     sb.from('student_promotions').select('*').eq('academic_year_id',yearId).eq('student_id',studentId).maybeSingle(),
-    sb.from('report_settings').select('issue_date,identity_date').eq('academic_year_id',yearId).eq('semester',semester).maybeSingle(),
-    sb.from('kokurikuler_themes').select('*').eq('academic_year_id',yearId),
+    sharedOnce('rs|'+yearId+'|'+semester, ()=>sb.from('report_settings').select('issue_date,identity_date').eq('academic_year_id',yearId).eq('semester',semester).maybeSingle()),
+    sharedOnce('kt|'+yearId, ()=>sb.from('kokurikuler_themes').select('*').eq('academic_year_id',yearId)),
     sb.from('student_identity').select('photo_url').eq('student_id',studentId).maybeSingle(),
   ]);
 
@@ -6504,7 +6514,7 @@ async function fetchRaporFull(studentId, classId, yearId, semester, pre){
   const homeroomRows=homeroomRes.data||[];
   let waliName='-', waliNip='';
   if(homeroomRows.length){
-    const {data:waliProfile}=await sb.from('profiles').select('name,email,nip').eq('id', homeroomRows[0].teacher_id).maybeSingle();
+    const {data:waliProfile}=await sharedOnce('wali|'+homeroomRows[0].teacher_id, ()=>sb.from('profiles').select('name,email,nip').eq('id', homeroomRows[0].teacher_id).maybeSingle());
     waliName = waliProfile? (waliProfile.name||waliProfile.email) : '-';
     waliNip = waliProfile && waliProfile.nip ? String(waliProfile.nip).trim() : '';
   }
@@ -6965,6 +6975,7 @@ function initReportDatePanel(){
       const idt=document.getElementById('rd-idate').value||null;
       const {error:e2}=await sb.from('report_settings').upsert({academic_year_id:yearId, semester:sem, issue_date:dt, identity_date:idt, updated_at:new Date().toISOString(), updated_by:profile.id},{onConflict:'academic_year_id,semester'});
       if(e2){ toast('Gagal menyimpan tanggal: '+errMsg(e2),'err'); return; }
+      sharedRaporCache.clear();
       toast('Tanggal rapor tersimpan.','ok');
     });
   }
@@ -7870,7 +7881,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.0.14';
+const APP_VERSION='2.0.15';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
