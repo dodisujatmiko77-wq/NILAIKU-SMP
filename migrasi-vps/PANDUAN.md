@@ -35,6 +35,12 @@ Aplikasi di Netlify memakai HTTPS, jadi server juga harus punya nama domain.
 
 Masuk ke VPS: hPanel → VPS → **Browser terminal**, atau dari Windows PowerShell: `ssh root@IP-VPS`.
 
+Repo GitHub NilaiKu **privat**, jadi `git clone` meminta login. Buat token baca-saja dulu:
+GitHub → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** →
+Generate new token (Expiration 7 hari, Repository access: *Only select repositories* → NILAIKU-SMP,
+Permissions → Contents: **Read-only**). Saat `git clone` meminta *Username* isi nama akun GitHub,
+saat meminta *Password* tempel **token** (tidak tampil). Jangan kirim token ke chat.
+
 ```bash
 git clone https://github.com/dodisujatmiko77-wq/NILAIKU-SMP /opt/nilaiku-kit
 bash /opt/nilaiku-kit/migrasi-vps/01-pasang-supabase.sh db.sekolah.sch.id
