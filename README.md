@@ -4,7 +4,7 @@ Sistem Penilaian & Rapor Kurikulum Merdeka untuk **UPT SMPN 1 Baradatu**.
 Dikembangkan dan dirancang oleh **Dodi Sujatmiko**.
 
 - Aplikasi: https://nilaiku-smpn1baradatu.netlify.app/
-- Versi: **2.0.21** (Desember 2026)
+- Versi: **2.1.0** (Desember 2026)
 - Bantuan: WhatsApp [0853-5749-5414](https://wa.me/6285357495414)
 
 ## Isi repositori
