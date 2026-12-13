@@ -26,7 +26,8 @@ case "$DOMAIN" in http*|*/*) die "Tulis domain saja tanpa https:// (contoh: db.s
 
 log "Cek DNS: $DOMAIN harus mengarah ke IP VPS ini"
 MYIP=$(curl -4 -fsS https://api.ipify.org || true)
-DNSIP=$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}' || true)
+# Tanya DNS internet (bukan /etc/hosts, yang memetakan nama VPS sendiri ke 127.0.1.1)
+DNSIP=$(curl -fsS "https://dns.google/resolve?name=$DOMAIN&type=A" 2>/dev/null | grep -o '"data":"[0-9.]*"' | head -1 | cut -d'"' -f4 || true)
 echo "IP VPS: ${MYIP:-?}   IP domain: ${DNSIP:-belum ada}"
 if [ -z "$DNSIP" ] || [ "$DNSIP" != "$MYIP" ]; then
   echo "PERINGATAN: domain belum mengarah ke VPS ini. HTTPS akan gagal sampai DNS benar."
