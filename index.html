@@ -7949,7 +7949,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.1.1';
+const APP_VERSION='2.1.2';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -8538,6 +8538,13 @@ async function loadKesiapan(P, classIds){
     // Penugasan guru lain di kelas perwalian; bila izin baca terbatas, kolom guru tampil "—".
     const r=await sb.from('teacher_assignments').select('teacher_id,class_id,subject_id').eq('academic_year_id',Y).eq('semester',S).in('class_id',classIds);
     if(!r.error && r.data){ const seen=new Set(); asg=[...raw.asg, ...r.data].filter(a=>{ const k=a.class_id+'|'+a.subject_id+'|'+a.teacher_id; if(seen.has(k)) return false; seen.add(k); return true; }); }
+    // v2.1.2: fungsi baca-saja Tahap 45a (nama guru pengampu kelas perwalian); bila belum dipasang, abaikan.
+    for(const c of classIds){
+      const g=await sb.rpc('guru_mapel_kelas',{p_class:c, p_year:Y, p_semester:S});
+      if(g.error || !g.data) continue;
+      g.data.forEach(x=>{ names.set(x.teacher_id,{id:x.teacher_id, name:x.name, phone:x.phone});
+        if(!asg.some(a=>a.class_id===c && a.subject_id===x.subject_id && a.teacher_id===x.teacher_id)) asg=[...asg, {teacher_id:x.teacher_id, class_id:c, subject_id:x.subject_id}]; });
+    }
     const tids=[...new Set(asg.filter(a=>classIds.includes(a.class_id)).map(a=>a.teacher_id))].filter(id=>!names.has(id));
     if(tids.length){ const pr=await sb.from('profiles').select('id,name,phone').in('id',tids); if(!pr.error) (pr.data||[]).forEach(p=>names.set(p.id,p)); }
     if(profile) names.set(profile.id, {id:profile.id, name:profile.name, phone:profile.phone});
