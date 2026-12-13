@@ -82,6 +82,11 @@ for k in POSTGRES_PASSWORD JWT_SECRET DASHBOARD_PASSWORD VAULT_ENC_KEY PG_META_C
   case "$v" in ""|your-*|this_password*|*super-secret*) die "$k masih bawaan. Hubungi pendamping.";; esac
 done
 
+log "Kompresi gzip/zstd di Caddy (Supabase Cloud juga mengompres; tanpa ini data nilai terkirim mentah)"
+CF=volumes/proxy/caddy/Caddyfile
+grep -q 'encode zstd gzip' "$CF" || sed -i '0,/^{\$PROXY_DOMAIN} {$/s//{$PROXY_DOMAIN} {\n    encode zstd gzip/' "$CF"
+grep -q 'encode zstd gzip' "$CF" || die "Gagal menambah kompresi di $CF"
+
 log "Port database & pooler hanya untuk dalam VPS (Docker melewati ufw)"
 cp "$KIT/docker-compose.nilaiku.yml" "$PROJ/docker-compose.nilaiku.yml"
 sh run.sh config add caddy >/dev/null 2>&1 || true
