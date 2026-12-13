@@ -1,0 +1,7 @@
+# NilaiKu: port database & pooler hanya terbuka di 127.0.0.1 (tidak ke internet).
+# Docker menulis aturan iptables sendiri sehingga ufw tidak cukup.
+services:
+  supavisor:
+    ports: !override
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+      - "127.0.0.1:${POOLER_PROXY_PORT_TRANSACTION}:6543"
