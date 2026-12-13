@@ -111,6 +111,18 @@ Nilai yang diinput saat uji **akan tertimpa** pada migrasi final (memang dibuang
   (`/opt/nilaiku-backup`, pakai WinSCP/FileZilla), dan perbarui sistem sebulan sekali:
   `apt update && apt upgrade -y`.
 
+## Perawatan rutin
+
+```bash
+git -C /opt/nilaiku-kit pull                          # ambil skrip terbaru
+bash /opt/nilaiku-kit/migrasi-vps/05-perawatan.sh --cek       # cek kesehatan saja (kapan pun)
+bash /opt/nilaiku-kit/migrasi-vps/05-perawatan.sh             # bulanan, saat aplikasi sepi
+bash /opt/nilaiku-kit/migrasi-vps/05-perawatan.sh --supabase  # update Supabase, BUKAN di masa rapor
+```
+Perawatan bulanan: backup → update Ubuntu → bersih-bersih → cek kesehatan (layanan, API, disk,
+umur backup, masa berlaku HTTPS). Bila Ubuntu meminta restart, skrip bertanya dulu.
+Sebelum `--supabase`: buat snapshot VPS di hPanel. Catatan: `/opt/nilaiku-backup/perawatan.log`.
+
 ## Isi folder ini
 
 | File | Fungsi |
@@ -120,6 +132,7 @@ Nilai yang diinput saat uji **akan tertimpa** pada migrasi final (memang dibuang
 | `02-salin-data.sh` | Salin skema public + akun login Cloud → VPS (satu transaksi, bisa diulang) |
 | `03-cek-hasil.sh` | Bandingkan jumlah baris tiap tabel + struktur + uji API |
 | `04-pasang-backup.sh` | Backup harian 01.30 WIB, simpan 14 hari |
+| `05-perawatan.sh` | Perawatan rutin: backup, update Ubuntu/Supabase, bersih-bersih, cek kesehatan |
 | `lib.sh` | Fungsi bersama |
 
 Diuji di PostgreSQL lokal (tiruan Cloud dengan 50 rb nilai, 5 akun, Tahap 40–42, trigger akun baru,
