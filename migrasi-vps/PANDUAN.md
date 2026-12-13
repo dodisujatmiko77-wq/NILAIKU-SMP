@@ -132,6 +132,7 @@ Sebelum `--supabase`: buat snapshot VPS di hPanel. Catatan: `/opt/nilaiku-backup
 | `02-salin-data.sh` | Salin skema public + akun login Cloud → VPS (satu transaksi, bisa diulang) |
 | `03-cek-hasil.sh` | Bandingkan jumlah baris tiap tabel + struktur + uji API |
 | `04-pasang-backup.sh` | Backup harian 01.30 WIB, simpan 14 hari |
+| `06-pulihkan-backup.sh` | Kembalikan database dari file backup (.dump); backup kondisi sekarang dibuat dulu |
 | `05-perawatan.sh` | Perawatan rutin: backup, update Ubuntu/Supabase, bersih-bersih, cek kesehatan |
 | `lib.sh` | Fungsi bersama |
 
