@@ -50,13 +50,20 @@ for t in users identities; do
   [ -n "$LEWAT" ] && echo "  auth.$t: kolom hanya ada di Cloud (dilewati): $LEWAT"
   [ -n "$C" ] || die "Kolom auth.$t tidak cocok."
   { echo "COPY auth.$t ($C) FROM stdin;"
-    src_psql -c "\\copy (select $C from auth.$t) to stdout"
+    for coba in 1 2 3; do src_psql -c "\\copy (select $C from auth.$t) to stdout" > "$WORK/auth-$t.tmp" && break
+      [ "$coba" = 3 ] && die "Gagal menyalin auth.$t 3 kali."; sleep 10; done
+    cat "$WORK/auth-$t.tmp"
     echo '\.'; } >> "$WORK/auth.copy"
   echo "  auth.$t: $(src_psql -Atc "select count(*) from auth.$t") baris"
 done
 
 log "4/7 Salin struktur + data skema public (pg_dump)"
-src_dump --schema=public --no-owner > "$WORK/public.sql" || die "pg_dump gagal."
+ok=""
+for coba in 1 2 3; do
+  if src_dump --schema=public --no-owner > "$WORK/public.sql"; then ok=1; break; fi
+  echo "  koneksi terputus (percobaan $coba/3), mengulang dalam 20 detik..."; sleep 20
+done
+[ -n "$ok" ] || die "pg_dump gagal 3 kali. Supabase lama sedang bermasalah; coba lagi beberapa menit kemudian."
 sed -i 's/^CREATE SCHEMA public;$/CREATE SCHEMA IF NOT EXISTS public;/' "$WORK/public.sql"
 echo "  ukuran: $(du -h "$WORK/public.sql" | cut -f1)"
 

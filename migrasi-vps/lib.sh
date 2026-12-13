@@ -17,6 +17,8 @@ else
   fi
   case "$SRC" in postgres://*|postgresql://*) ;; *) die "Connection string harus diawali postgresql://";; esac
   case "$SRC" in *YOUR-PASSWORD*|*\[*\]*) die "Ganti [YOUR-PASSWORD] dengan sandi database Supabase lama.";; esac
+  # Jaga koneksi tetap hidup saat menyalin tabel besar (Supabase Cloud bisa memutus koneksi diam)
+  case "$SRC" in *keepalives*) ;; *\?*) SRC="$SRC&keepalives=1&keepalives_idle=20&keepalives_interval=10&keepalives_count=6" ;; *) SRC="$SRC?keepalives=1&keepalives_idle=20&keepalives_interval=10&keepalives_count=6" ;; esac
   export SRC
   src_psql(){ docker compose exec -T -e PGURL="$SRC" db bash -c 'exec psql "$PGURL" -X -q -v ON_ERROR_STOP=1 "$@"' _ "$@"; }
   src_dump(){ docker compose exec -T -e PGURL="$SRC" db bash -c 'exec pg_dump "$PGURL" "$@"' _ "$@"; }
