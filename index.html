@@ -1340,7 +1340,7 @@ function effectiveCanEdit(){ return profile && profile.role==='admin'; }
 // Kepala Sekolah (Tahap 34): hanya memantau. Database menolak semua penulisan; di aplikasi
 // menunya dibatasi ke halaman pemantauan dan tidak ada tombol aksi.
 function isKepsek(){ return !!profile && profile.role==='kepsek'; }
-const KEPSEK_PAGES=['dashboard','pantau','siswa','rekap','analisis','leger','rapor_siswa','status_rapor','serah_terima','riwayat_siswa','riwayat','tentang'];
+const KEPSEK_PAGES=['dashboard','pantau','kesiapan_nilai','siswa','rekap','analisis','leger','rapor_siswa','status_rapor','serah_terima','riwayat_siswa','riwayat','tentang'];
 const ROLE_LABEL={admin:'Admin', guru:'Guru', kepsek:'Kepala Sekolah', cetak:'Petugas Cetak'};
 // Petugas Cetak (Tahap 41): hanya membaca & mencetak rapor, hanya untuk tingkat (VII/VIII/IX) yang ditugaskan Admin.
 function isCetak(){ return !!profile && profile.role==='cetak'; }
@@ -1676,6 +1676,7 @@ const NAV=[
     {id:'serah_terima', label:'Serah Terima Rapor', icon:'📬', homeroomOnly:true},
   ]},
   {group:'Rapor', items:[
+    {id:'kesiapan_nilai', label:'Kesiapan Nilai Kelas', icon:'✅', homeroomOnly:true},
     {id:'rapor_siswa', label:'Rapor Digital', icon:'📄', homeroomOnly:true},
     {id:'riwayat_siswa', label:'Riwayat Siswa', icon:'🗂️', adminOnly:true},
   ]},
@@ -7948,7 +7949,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.1.0';
+const APP_VERSION='2.1.1';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -8001,7 +8002,7 @@ function navGroupsV2(){
   if(kepsek) return [
     {g:'', items:[['dashboard','Beranda','home'],['pantau','Pantau Kelengkapan','grid']]},
     {g:'Laporan', items:[['rekap','Rekap Nilai','list'],['analisis','Analisis Nilai','chart'],['leger','Leger','book']]},
-    {g:'Rapor', items:[['status_rapor','Status Rapor','checkSq'],['rapor_siswa','Rapor Digital','print'],['serah_terima','Serah Terima Rapor','mail'],['riwayat_siswa','Riwayat Siswa','folder']]},
+    {g:'Rapor', items:[['kesiapan_nilai','Kesiapan Nilai Kelas','check'],['status_rapor','Status Rapor','checkSq'],['rapor_siswa','Rapor Digital','print'],['serah_terima','Serah Terima Rapor','mail'],['riwayat_siswa','Riwayat Siswa','folder']]},
     {g:'Lainnya', items:[['siswa','Data Siswa','users'],['riwayat','Riwayat Perubahan','history'],['tentang','Tentang Aplikasi','info']]},
   ];
   if(isAdmin) return [
@@ -8009,7 +8010,7 @@ function navGroupsV2(){
     {g:'Data Master', items:[['identitas_sekolah','Identitas Sekolah','school'],['kelas','Data Kelas','layers'],['siswa','Data Siswa','users'],['mapel','Mata Pelajaran','book'],['ekskul_master','Ekstrakurikuler','star'],['kktp','Kriteria Ketercapaian TP','ruler'],['cp_tp','CP & Tujuan Pembelajaran','target']]},
     {g:'Akademik', items:[['pengguna','Kelola Pengguna','userPlus'],['assignment','Assignment Guru','users'],['wali_kelas','Penugasan Wali Kelas','user'],['komponen','Komponen Penilaian','layers'],['periode','Periode & Penguncian','lock']]},
     {g:'Nilai', items:[['input','Input Nilai','pen'],['konversi','Konversi / Normalisasi','repeat'],['simulasi','Simulasi','flask'],['akhir','Nilai Akhir','check'],['deskripsi','Deskripsi Nilai','doc']]},
-    {g:'Rapor', items:[['status_rapor','Status Rapor','checkSq'],['rapor_siswa','Rapor Digital','print'],['kenaikan_kelas','Kenaikan Kelas','cap'],['serah_terima','Serah Terima Rapor','mail'],['riwayat_siswa','Riwayat Siswa','folder']]},
+    {g:'Rapor', items:[['kesiapan_nilai','Kesiapan Nilai Kelas','check'],['status_rapor','Status Rapor','checkSq'],['rapor_siswa','Rapor Digital','print'],['kenaikan_kelas','Kenaikan Kelas','cap'],['serah_terima','Serah Terima Rapor','mail'],['riwayat_siswa','Riwayat Siswa','folder']]},
     {g:'Wali Kelas', items:[['kehadiran','Kehadiran','calendar'],['kokurikuler','Kokurikuler','star'],['ekskul','Ekstrakurikuler','star'],['prestasi','Prestasi','trophy'],['catatan_wali','Catatan Wali Kelas','note'],['mapel_pilihan','Mapel Pilihan Siswa','checkSq']]},
     {g:'Laporan', items:[['rekap','Rekap Nilai','list'],['analisis','Analisis Nilai','chart'],['leger','Leger','book'],['export','Export','download'],['riwayat','Riwayat Perubahan','history']]},
     {g:'Sistem', items:[['pengaturan','Pengaturan','gear'],['tentang','Tentang Aplikasi','info']]},
@@ -8020,7 +8021,7 @@ function navGroupsV2(){
   ];
   if(wali) groups.push(
     {g:'Wali Kelas '+hrName, items:[['kehadiran','Kehadiran','calendar'],['kokurikuler','Kokurikuler','star'],['ekskul','Ekstrakurikuler','star'],['prestasi','Prestasi','trophy'],['catatan_wali','Catatan Wali Kelas','note'],['mapel_pilihan','Mapel Pilihan Siswa','checkSq']]},
-    {g:'Rapor Kelas', items:[['status_rapor','Status Rapor','checkSq'],['rapor_siswa','Rapor Digital','print'],['leger','Leger','book'],['kenaikan_kelas','Kenaikan Kelas','cap'],['serah_terima','Serah Terima Rapor','mail']]});
+    {g:'Rapor Kelas', items:[['kesiapan_nilai','Kesiapan Nilai Kelas','check'],['status_rapor','Status Rapor','checkSq'],['rapor_siswa','Rapor Digital','print'],['leger','Leger','book'],['kenaikan_kelas','Kenaikan Kelas','cap'],['serah_terima','Serah Terima Rapor','mail']]});
   groups.push({g:'Lainnya', items:[['siswa','Data Siswa','users'],['tentang','Tentang Aplikasi','info']]});
   return groups;
 }
@@ -8205,10 +8206,11 @@ async function loadProgress(force){
     const pairKeys=new Set(asg.map(a=>a.class_id+'|'+a.subject_id));
     if(!teacher) periods.forEach(x=>pairKeys.add(x.class_id+'|'+x.subject_id));
     const pairs=[];
-    pairKeys.forEach(k=>{
+    // v2.1.1: perhitungan per kelas–mapel dipisah agar halaman Kesiapan Nilai memakai angka yang sama dengan Pantau.
+    const buildPair=(k, asgList)=>{
       const [cid,sid]=k.split('|');
       const cls=state.allClasses.find(c=>c.id===cid), sub=state.allSubjects.find(s=>s.id===sid);
-      if(!cls || !sub || isArchived(cls) || isArchived(sub)) return;
+      if(!cls || !sub || isArchived(cls) || isArchived(sub)) return null;
       const rows=scoreBy[k]||[];
       const withData=new Set(rows.map(r=>r.student_id));
       const enroll=ss.filter(r=>r.class_id===cid);
@@ -8238,14 +8240,15 @@ async function loadProgress(force){
       else if(its.length && !used.length) next={label:'Mulai isi nilai', page:'input'};
       else if(filled<expected) next={label:`Isi nilai (${expected-filled} kotak kosong)`, page:'input'};
       else if(desc<studs.length) next={label:`Simpan deskripsi (${studs.length-desc} siswa)`, page:'deskripsi'};
-      const teachers=asg.filter(a=>a.class_id===cid && a.subject_id===sid).map(a=>a.teacher_id);
+      const teachers=asgList.filter(a=>a.class_id===cid && a.subject_id===sid).map(a=>a.teacher_id);
       // v2.0.8: tanpa guru, tanpa data, dan tanpa siswa peserta (mis. mapel agama lain di kelas yang tidak punya
       // siswa beragama itu, dibuka lewat Buka Periode Massal) → dianggap tidak diajarkan, tidak dihitung sama sekali.
-      if(!teachers.length && !rows.length && !desc && !studs.length) return;
-      pairs.push({classId:cid, subjectId:sid, className:cls.name, subjectName:subjectDisplayName(sub), grade, period:per, students:studs.length, items:its.length,
+      if(!teachers.length && !rows.length && !desc && !studs.length) return null;
+      return {classId:cid, subjectId:sid, className:cls.name, subjectName:subjectDisplayName(sub), grade, period:per, students:studs.length, items:its.length,
         filled, expected, linked, tpLeft, tpCount, used:used.length, desc, pct:Math.min(100,pct), next, teachers,
-        orphan:!teachers.length && !rows.length && !desc}); // v2.0.5: tanpa guru pengampu & tanpa data → tidak dihitung
-    });
+        orphan:!teachers.length && !rows.length && !desc}; // v2.0.5: tanpa guru pengampu & tanpa data → tidak dihitung
+    };
+    pairKeys.forEach(k=>{ const x=buildPair(k, asg); if(x) pairs.push(x); });
     pairs.sort((a,b)=>classOrder({name:a.className},{name:b.className}) || compareSubjectNames(a.subjectName,b.subjectName));
     // Rapor per kelas (wali)
     const reportBy={};
@@ -8256,6 +8259,8 @@ async function loadProgress(force){
     const data={pairs, homerooms:hr, reportBy, reportKnown:!!rs, profiles:prof, activeClasses,
       pendingUsers:prof.filter(x=>x.is_active===false), assignments:asg,
       issueDate:(rdR && !rdR.error && rdR.data && rdR.data.issue_date) || null, issueKnown:!!(rdR && !rdR.error)};
+    // v2.1.1: bahan mentah untuk Kesiapan Nilai (tidak ikut disalin/diserialkan).
+    Object.defineProperty(data,'_raw',{value:{buildPair, periods, asg}, enumerable:false});
     PROG.key=key; PROG.data=data; PROG.t=Date.now(); PROG.ms=PROG.t-t0;
     return data;
   })();
@@ -8345,7 +8350,7 @@ async function renderGuruHome(){
   const hrCards=hrIds.map(cid=>{ const r=P.reportBy[cid]||{students:studentsInClass(cid).length,DRAFT:0,DIVERIFIKASI_WALI:0,DIKUNCI:0,DISAHKAN:0};
     const cn=(state.allClasses.find(c=>c.id===cid)||{}).name||'-';
     const done=r.DIVERIFIKASI_WALI+r.DIKUNCI+r.DISAHKAN;
-    return `<div class="panel hr-card"><div class="tc-h"><div><b>Wali Kelas ${escapeHtml(cn)}</b><div class="muted">${r.students} siswa</div></div><button type="button" class="btn btn-outline btn-sm" data-go="rapor_siswa">${icon('print',15)} Rapor Kelas</button></div>
+    return `<div class="panel hr-card"><div class="tc-h"><div><b>Wali Kelas ${escapeHtml(cn)}</b><div class="muted">${r.students} siswa</div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn btn-primary btn-sm" data-go="kesiapan_nilai">${icon('check',15)} Kesiapan Nilai</button><button type="button" class="btn btn-outline btn-sm" data-go="rapor_siswa">${icon('print',15)} Rapor Kelas</button></div></div>
       <div class="hr-grid">
         <button type="button" data-go="kehadiran">${icon('calendar')}<span>Kehadiran</span></button>
         <button type="button" data-go="kokurikuler">${icon('star')}<span>Kokurikuler</span></button>
@@ -8521,9 +8526,123 @@ async function renderPantau(){
   document.getElementById('pantau-refresh').addEventListener('click', ()=>{ invalidateProgress(); renderPantau(); });
 }
 
+/* ---------- v2.1.1: Kesiapan Nilai Kelas (wali kelas, Admin, Kepala Sekolah) ----------
+   Wali kelas melihat, untuk setiap mapel di kelasnya, apakah nilai sudah lengkap dan sudah dikunci Admin
+   (= siap cetak) tanpa harus menanyakan satu per satu ke guru mapel. Hanya membaca; angka sama dengan Pantau. */
+async function loadKesiapan(P, classIds){
+  const raw=P._raw; if(!raw) return {rows:[], orphans:[], names:new Map()};
+  const Y=state.activeAcademicYearId, S=state.semester;
+  const names=new Map((P.profiles||[]).map(p=>[p.id,p]));
+  let asg=raw.asg;
+  if(isTeacher() && classIds.length){
+    // Penugasan guru lain di kelas perwalian; bila izin baca terbatas, kolom guru tampil "—".
+    const r=await sb.from('teacher_assignments').select('teacher_id,class_id,subject_id').eq('academic_year_id',Y).eq('semester',S).in('class_id',classIds);
+    if(!r.error && r.data){ const seen=new Set(); asg=[...raw.asg, ...r.data].filter(a=>{ const k=a.class_id+'|'+a.subject_id+'|'+a.teacher_id; if(seen.has(k)) return false; seen.add(k); return true; }); }
+    const tids=[...new Set(asg.filter(a=>classIds.includes(a.class_id)).map(a=>a.teacher_id))].filter(id=>!names.has(id));
+    if(tids.length){ const pr=await sb.from('profiles').select('id,name,phone').in('id',tids); if(!pr.error) (pr.data||[]).forEach(p=>names.set(p.id,p)); }
+    if(profile) names.set(profile.id, {id:profile.id, name:profile.name, phone:profile.phone});
+  }
+  const keys=new Set();
+  asg.forEach(a=>{ if(classIds.includes(a.class_id)) keys.add(a.class_id+'|'+a.subject_id); });
+  raw.periods.forEach(x=>{ if(classIds.includes(x.class_id)) keys.add(x.class_id+'|'+x.subject_id); });
+  const rows=[], orphans=[];
+  keys.forEach(k=>{ const x=raw.buildPair(k, asg); if(!x) return; (x.orphan? orphans : rows).push(x); });
+  const ord=(a,b)=>classOrder({name:a.className},{name:b.className}) || compareSubjectNames(a.subjectName,b.subjectName);
+  rows.sort(ord); orphans.sort(ord);
+  return {rows, orphans, names};
+}
+function kesiapanState(x){
+  if(x.period && x.period.status==='LOCKED') return {k:'kunci', pill:'<span class="pill pill-green">Siap cetak · dikunci</span>'};
+  if(!x.next) return {k:'lengkap', pill:'<span class="pill pill-blue">Lengkap · belum dikunci</span>'};
+  return {k:'belum', pill:'<span class="pill pill-orange">Belum lengkap</span>'};
+}
+async function renderKesiapan(){
+  const el=document.getElementById('content');
+  const kepsek=isKepsek(), admin=effectiveCanEdit() && !kepsek, teacher=isTeacher();
+  const hrIds=myHomeroomClassIds();
+  if(teacher && !admin && !hrIds.length){
+    el.innerHTML=`<div class="panel"><div class="empty-state">${icon('info',28)}<br>Halaman ini untuk wali kelas. Anda belum ditugaskan sebagai wali kelas pada ${yearSemLabel()}.</div></div>`;
+    return;
+  }
+  el.innerHTML=homeLoading();
+  let P; try{ P=await loadProgress(); }catch(err){ el.innerHTML=`<div class="panel"><div class="gate-error">Gagal memuat: ${escapeHtml(errMsg(err))}</div></div>`; return; }
+  if(state.currentPage!=='kesiapan_nilai') return;
+  const options=(teacher && !admin ? hrIds.map(id=>state.allClasses.find(c=>c.id===id)).filter(Boolean) : P.activeClasses).slice().sort(classOrder);
+  if(!options.length){ el.innerHTML=`<div class="panel"><div class="empty-state">Belum ada kelas pada ${yearSemLabel()}.</div></div>`; return; }
+  if(!options.some(c=>c.id===state.kesiapanClassId)) state.kesiapanClassId=options[0].id;
+  const cid=state.kesiapanClassId, cls=options.find(c=>c.id===cid);
+  let K; try{ K=await loadKesiapan(P, [cid]); }catch(err){ el.innerHTML=`<div class="panel"><div class="gate-error">Gagal memuat: ${escapeHtml(errMsg(err))}</div></div>`; return; }
+  if(state.currentPage!=='kesiapan_nilai' || state.kesiapanClassId!==cid) return;
+  const rows=K.rows, n=rows.length;
+  const st=rows.map(kesiapanState);
+  const nKunci=st.filter(s=>s.k==='kunci').length, nLengkap=st.filter(s=>s.k==='lengkap').length, nBelum=n-nKunci-nLengkap;
+  const canWa=!kepsek;
+  const body=rows.map((x,i)=>{
+    const s=st[i];
+    const tList=x.teachers.map(t=>K.names.get(t)).filter(Boolean);
+    const tName=tList.length? tList.map(p=>p.name||'-').join(', ') : (x.teachers.length || (teacher && !admin)? '—' : 'Belum ada guru');
+    const ph=tList.find(p=>p.phone && p.id!==(profile&&profile.id));
+    const sender=teacher&&!admin ? `wali kelas ${x.className}` : 'Admin NilaiKu SMP';
+    const msg=`Assalamualaikum Bapak/Ibu ${ph?ph.name||'':''}\n\nSaya ${sender}. Nilai ${x.subjectName} kelas ${x.className} (${yearSemLabel().replace(/&amp;/g,'&')}) belum lengkap: ${x.next?x.next.label.toLowerCase():''}.\nMohon dilengkapi agar rapor dapat dicetak. Terima kasih.`;
+    const wa=canWa && s.k==='belum' && ph ? waLink(ph.phone, msg) : '';
+    const act=[];
+    if(wa) act.push(`<a class="btn btn-outline btn-sm" href="${wa}" target="_blank" rel="noopener">${icon('wa',14)} Ingatkan</a>`);
+    if(admin && s.k==='lengkap' && x.period) act.push(`<button type="button" class="btn btn-outline btn-sm" data-kunci="${x.period.id}">${icon('lock',14)} Kunci</button>`);
+    const det=s.k==='belum'? escapeHtml(x.next.label) : `Nilai ${x.filled}/${x.expected} · deskripsi ${x.desc}/${x.students}`;
+    return `<tr><td><b>${escapeHtml(x.subjectName)}</b><div class="muted sm">${x.students} siswa</div></td><td>${escapeHtml(tName)}</td>
+      <td style="min-width:150px"><div class="pb-row">${progBar(x.pct)}<b>${x.pct}%</b></div></td>
+      <td>${s.pill}<div class="muted sm" style="margin-top:4px">${det}</div></td>
+      <td style="text-align:right;white-space:nowrap">${act.join(' ')}</td></tr>`;
+  }).join('');
+  const lockable=rows.filter((x,i)=>st[i].k==='lengkap' && x.period);
+  const banner=!n? '' : nKunci===n
+    ? `<div class="success-note">${icon('check',16)} Semua <b>${n}</b> mapel sudah lengkap dan dikunci — nilai kelas ${escapeHtml(cls.name)} siap dicetak.</div>`
+    : nBelum===0
+      ? `<div class="flow-note">${icon('info',16)} Semua mapel sudah lengkap. <b>${nLengkap}</b> mapel belum dikunci Admin; nilainya masih dapat berubah sampai dikunci.</div>`
+      : `<div class="flow-note">${icon('alert',16)} Masih ada <b>${nBelum}</b> mapel yang belum lengkap. Sebaiknya rapor dicetak setelah semua mapel lengkap dan dikunci.</div>`;
+  const orphanNote=K.orphans.length? `<div class="helptext">Mapel yang periodenya dibuka tetapi belum ada nilai${teacher&&!admin?'':' dan belum ada guru pengampu'} (tidak dihitung): ${escapeHtml(K.orphans.map(x=>subjectShort(x.subjectName)).join(', '))}.</div>`:'';
+  el.innerHTML=`<div class="home-head"><div><h1 class="hello">Kesiapan Nilai Kelas</h1><p class="muted">Mapel mana yang nilainya sudah selesai dan siap dicetak · ${yearSemLabel()}${countdownPill(P)}</p></div>
+    <div class="hh-act">${yearSemSwitcher()}${options.length>1?`<div class="ys-switch"><select id="ks-class">${options.map(c=>`<option value="${c.id}" ${c.id===cid?'selected':''}>${escapeHtml(c.name)}</option>`).join('')}</select></div>`:''}
+    <button type="button" class="btn btn-outline" id="ks-refresh">${icon('repeat',15)} Muat ulang</button></div></div>
+    <div class="kpis">
+      <div class="kpi"><span class="kpi-ic ic-blue">${icon('book')}</span><div><div class="k">Mapel kelas ${escapeHtml(cls.name)}</div><div class="v">${n}</div></div></div>
+      <div class="kpi"><span class="kpi-ic ic-green">${icon('lock')}</span><div><div class="k">Siap cetak (dikunci)</div><div class="v">${nKunci} <small>/ ${n}</small></div></div></div>
+      <div class="kpi"><span class="kpi-ic ic-blue">${icon('check')}</span><div><div class="k">Lengkap, belum dikunci</div><div class="v">${nLengkap}</div></div></div>
+      <div class="kpi"><span class="kpi-ic ic-orange">${icon('clock')}</span><div><div class="k">Belum lengkap</div><div class="v">${nBelum}</div></div></div>
+    </div>
+    ${banner}
+    <div class="panel"><div class="tc-h"><b>Mapel kelas ${escapeHtml(cls.name)}</b>${admin&&lockable.length?`<button type="button" class="btn btn-primary btn-sm" id="ks-lock-all">${icon('lock',14)} Kunci ${lockable.length} mapel yang lengkap</button>`:''}</div>
+    <div class="tablewrap"><table class="tbl-v2"><thead><tr><th>Mata pelajaran</th><th>Guru</th><th>Kemajuan</th><th>Status</th><th></th></tr></thead><tbody>${body||'<tr><td colspan="5" class="empty-state">Belum ada mapel dengan periode nilai di kelas ini.</td></tr>'}</tbody></table></div></div>
+    ${orphanNote}
+    <div class="helptext"><b>Lengkap</b> = semua kotak nilai terisi dan deskripsi tersimpan untuk semua siswa. <b>Siap cetak</b> = sudah lengkap dan periode nilainya dikunci Admin, sehingga guru tidak dapat mengubahnya lagi. Kemajuan dihitung sama dengan Pantau Kelengkapan. ${progTimeText()}</div>`;
+  bindYearSem();
+  const sel=document.getElementById('ks-class'); if(sel) sel.addEventListener('change', ()=>{ state.kesiapanClassId=sel.value; renderKesiapan(); });
+  document.getElementById('ks-refresh').addEventListener('click', ()=>{ invalidateProgress(); renderKesiapan(); });
+  const lock=async(ids,btn)=>{
+    if(btn) btn.disabled=true;
+    const now=new Date().toISOString();
+    for(let i=0;i<ids.length;i+=100){
+      const {error}=await sb.from('grade_periods').update({status:'LOCKED',locked_at:now,locked_by:profile.id}).in('id',ids.slice(i,i+100));
+      if(error){ toast('Gagal mengunci: '+errMsg(error),'err'); invalidateProgress(); renderKesiapan(); return; }
+    }
+    toast(`${ids.length} periode dikunci.`,'ok');
+    invalidateProgress(); await renderKesiapan();
+    if(state.activeClassId && state.activeSubjectId) await loadContextData();
+  };
+  el.querySelectorAll('[data-kunci]').forEach(b=>b.addEventListener('click', ()=>{
+    if(!confirm('Kunci periode nilai mapel ini? Guru tidak akan dapat mengubah nilai setelah dikunci.')) return;
+    lock([b.dataset.kunci], b);
+  }));
+  const la=document.getElementById('ks-lock-all');
+  if(la) la.addEventListener('click', ()=>{
+    if(!confirm(`Kunci ${lockable.length} mapel yang sudah lengkap di kelas ${cls.name}? Guru tidak akan dapat mengubah nilai setelah dikunci.`)) return;
+    lock(lockable.map(x=>x.period.id), la);
+  });
+}
+
 /* ================= ROUTER ================= */
 const RENDERERS={
-  pantau:renderPantau,
+  pantau:renderPantau, kesiapan_nilai:renderKesiapan,
   dashboard:renderDashboard, kelas:renderKelas, siswa:renderSiswa, mapel:renderMapel, komponen:renderKomponen,
   input:renderInput, konversi:renderKonversi, simulasi:renderSimulasi, akhir:renderAkhir,
   rekap:renderRekap, analisis:renderAnalisis, deskripsi:renderDeskripsi, export:renderExport, riwayat:renderRiwayat, periode:renderPeriode, assignment:renderPenugasanGuru, pengaturan:renderPengaturan, kktp:renderKKTP, pengguna:renderPengguna, wali_kelas:renderWaliKelas, identitas_sekolah:renderIdentitasSekolah, tentang:renderTentang,
@@ -8553,7 +8672,7 @@ function render(){
     document.getElementById('ctx-retry').addEventListener('click',()=>{ state.loadedCtxKey=null; state.ctxError=null; render(); });
     return;
   }
-  if(!isAdmin && (!state.classes.length || !state.subjects.length) && !(['dashboard','kehadiran','kokurikuler','ekskul','prestasi','catatan_wali','status_rapor','rapor_siswa','leger','kenaikan_kelas','mapel_pilihan','serah_terima'].includes(state.currentPage) && myHomeroomClassIds().length>0)){
+  if(!isAdmin && (!state.classes.length || !state.subjects.length) && !(['dashboard','kesiapan_nilai','kehadiran','kokurikuler','ekskul','prestasi','catatan_wali','status_rapor','rapor_siswa','leger','kenaikan_kelas','mapel_pilihan','serah_terima'].includes(state.currentPage) && myHomeroomClassIds().length>0)){
     const y=(state.academicYears.find(v=>v.id===state.activeAcademicYearId)||{}).name||'-';
     document.getElementById('content').innerHTML=`<div class="panel"><div class="empty-state"><div class="big">⏳</div>Belum ada assignment Guru untuk Tahun Pelajaran ${escapeHtml(y)} · Semester ${escapeHtml(state.semester)}.<br><span class="muted">Silakan hubungi Admin untuk membuat penugasan Guru.</span></div></div>`;
     return;
