@@ -1340,7 +1340,7 @@ function effectiveCanEdit(){ return profile && profile.role==='admin'; }
 // Kepala Sekolah (Tahap 34): hanya memantau. Database menolak semua penulisan; di aplikasi
 // menunya dibatasi ke halaman pemantauan dan tidak ada tombol aksi.
 function isKepsek(){ return !!profile && profile.role==='kepsek'; }
-const KEPSEK_PAGES=['dashboard','pantau','kesiapan_nilai','siswa','rekap','analisis','leger','rapor_siswa','status_rapor','serah_terima','riwayat_siswa','riwayat','tentang'];
+const KEPSEK_PAGES=['dashboard','pantau','kesiapan_nilai','peringkat','siswa','rekap','analisis','leger','rapor_siswa','status_rapor','serah_terima','riwayat_siswa','riwayat','tentang'];
 const ROLE_LABEL={admin:'Admin', guru:'Guru', kepsek:'Kepala Sekolah', cetak:'Petugas Cetak'};
 // Petugas Cetak (Tahap 41): hanya membaca & mencetak rapor, hanya untuk tingkat (VII/VIII/IX) yang ditugaskan Admin.
 function isCetak(){ return !!profile && profile.role==='cetak'; }
@@ -1682,6 +1682,7 @@ const NAV=[
   ]},
   {group:'Laporan', items:[
     {id:'leger', label:'Leger', icon:'📒', homeroomOnly:true},
+    {id:'peringkat', label:'Peringkat Siswa', icon:'🏆', homeroomOnly:true},
     {id:'rekap', label:'Rekap Nilai', icon:'📋'},
     {id:'analisis', label:'Analisis Nilai', icon:'📈'},
     {id:'deskripsi', label:'Deskripsi Nilai', icon:'🗒️'},
@@ -7965,7 +7966,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.1.3';
+const APP_VERSION='2.1.4';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -8017,7 +8018,7 @@ function navGroupsV2(){
   ];
   if(kepsek) return [
     {g:'', items:[['dashboard','Beranda','home'],['pantau','Pantau Kelengkapan','grid']]},
-    {g:'Laporan', items:[['rekap','Rekap Nilai','list'],['analisis','Analisis Nilai','chart'],['leger','Leger','book']]},
+    {g:'Laporan', items:[['rekap','Rekap Nilai','list'],['analisis','Analisis Nilai','chart'],['leger','Leger','book'],['peringkat','Peringkat Siswa','trophy']]},
     {g:'Rapor', items:[['kesiapan_nilai','Kesiapan Nilai Kelas','check'],['status_rapor','Status Rapor','checkSq'],['rapor_siswa','Rapor Digital','print'],['serah_terima','Serah Terima Rapor','mail'],['riwayat_siswa','Riwayat Siswa','folder']]},
     {g:'Lainnya', items:[['siswa','Data Siswa','users'],['riwayat','Riwayat Perubahan','history'],['tentang','Tentang Aplikasi','info']]},
   ];
@@ -8028,7 +8029,7 @@ function navGroupsV2(){
     {g:'Nilai', items:[['input','Input Nilai','pen'],['konversi','Konversi / Normalisasi','repeat'],['simulasi','Simulasi','flask'],['akhir','Nilai Akhir','check'],['deskripsi','Deskripsi Nilai','doc']]},
     {g:'Rapor', items:[['kesiapan_nilai','Kesiapan Nilai Kelas','check'],['status_rapor','Status Rapor','checkSq'],['rapor_siswa','Rapor Digital','print'],['kenaikan_kelas','Kenaikan Kelas','cap'],['serah_terima','Serah Terima Rapor','mail'],['riwayat_siswa','Riwayat Siswa','folder']]},
     {g:'Wali Kelas', items:[['kehadiran','Kehadiran','calendar'],['kokurikuler','Kokurikuler','star'],['ekskul','Ekstrakurikuler','star'],['prestasi','Prestasi','trophy'],['catatan_wali','Catatan Wali Kelas','note'],['mapel_pilihan','Mapel Pilihan Siswa','checkSq']]},
-    {g:'Laporan', items:[['rekap','Rekap Nilai','list'],['analisis','Analisis Nilai','chart'],['leger','Leger','book'],['export','Export','download'],['riwayat','Riwayat Perubahan','history']]},
+    {g:'Laporan', items:[['rekap','Rekap Nilai','list'],['analisis','Analisis Nilai','chart'],['leger','Leger','book'],['peringkat','Peringkat Siswa','trophy'],['export','Export','download'],['riwayat','Riwayat Perubahan','history']]},
     {g:'Sistem', items:[['pengaturan','Pengaturan','gear'],['tentang','Tentang Aplikasi','info']]},
   ];
   const groups=[
@@ -8037,7 +8038,7 @@ function navGroupsV2(){
   ];
   if(wali) groups.push(
     {g:'Wali Kelas '+hrName, items:[['kehadiran','Kehadiran','calendar'],['kokurikuler','Kokurikuler','star'],['ekskul','Ekstrakurikuler','star'],['prestasi','Prestasi','trophy'],['catatan_wali','Catatan Wali Kelas','note'],['mapel_pilihan','Mapel Pilihan Siswa','checkSq']]},
-    {g:'Rapor Kelas', items:[['kesiapan_nilai','Kesiapan Nilai Kelas','check'],['status_rapor','Status Rapor','checkSq'],['rapor_siswa','Rapor Digital','print'],['leger','Leger','book'],['kenaikan_kelas','Kenaikan Kelas','cap'],['serah_terima','Serah Terima Rapor','mail']]});
+    {g:'Rapor Kelas', items:[['kesiapan_nilai','Kesiapan Nilai Kelas','check'],['status_rapor','Status Rapor','checkSq'],['rapor_siswa','Rapor Digital','print'],['leger','Leger','book'],['peringkat','Peringkat Siswa','trophy'],['kenaikan_kelas','Kenaikan Kelas','cap'],['serah_terima','Serah Terima Rapor','mail']]});
   groups.push({g:'Lainnya', items:[['siswa','Data Siswa','users'],['tentang','Tentang Aplikasi','info']]});
   return groups;
 }
@@ -8667,9 +8668,122 @@ async function renderKesiapan(){
   });
 }
 
+/* ---------- v2.1.4: Peringkat (kebutuhan internal sekolah; tidak dicetak di rapor) ----------
+   Dasar: rata-rata Nilai Akhir semua mapel rapor (sama dengan Leger/Rapor). Sama rata-rata → jumlah lebih besar
+   di atas; sama keduanya → peringkat sama (1, 2, 2, 4). Siswa dengan mapel kosong atau komponen berbobot
+   kosong tidak diberi peringkat dan dicantumkan terpisah. */
+const RANK_CACHE=new Map(); // yearId|sem|classId -> {at, list}
+async function rankClassData(classId, yearId, semester){
+  const key=yearId+'|'+semester+'|'+classId, hit=RANK_CACHE.get(key);
+  if(hit && Date.now()-hit.at<600000) return hit.list;
+  const studs=studentsInClass(classId, yearId);
+  if(!studs.length){ RANK_CACHE.set(key,{at:Date.now(), list:[]}); return []; }
+  const pre=await preloadClassRapor(classId, yearId, semester, studs.map(s=>s.id));
+  const periodSubs=new Set((pre.periods||[]).map(p=>(state.allSubjects.find(s=>s.id===p.subject_id)||{}).name).filter(Boolean));
+  const cls=state.allClasses.find(c=>c.id===classId)||{};
+  const list=[];
+  for(const st of studs){
+    const grades=await buildRaporData(st.id, classId, yearId, semester, {pre, includeEmpty:true});
+    const scored=grades.filter(g=>g.final!==null && g.final!==undefined);
+    const empty=grades.filter(g=>(g.final===null || g.final===undefined) && periodSubs.has(g.subjectName)).map(g=>g.subjectName);
+    const partial=grades.filter(g=>g.missingComps).map(g=>g.subjectName+' ('+g.missingComps.join(', ')+')');
+    const sum=scored.reduce((a,g)=>a+Number(g.final),0), n=scored.length;
+    list.push({id:st.id, name:st.name, nis:st.nis||'', classId, className:cls.name||'-', grade:gradeLevelOfClass(classId),
+      n, sum, avg:n? sum/n : 0, ok:n>0 && !empty.length && !partial.length,
+      why:[empty.length?'belum ada nilai: '+empty.map(subjectShort).join(', '):'', partial.length?'komponen kosong: '+partial.join('; '):'', !n?'belum ada nilai':''].filter(Boolean).join(' · ')});
+  }
+  RANK_CACHE.set(key,{at:Date.now(), list});
+  return list;
+}
+function rankList(list){
+  const ok=list.filter(x=>x.ok).slice().sort((a,b)=>Math.round(b.avg*1e6)-Math.round(a.avg*1e6) || b.sum-a.sum || String(a.name).localeCompare(String(b.name),'id'));
+  ok.forEach((x,i)=>{ const p=ok[i-1]; x.rank=(p && Math.round(p.avg*1e6)===Math.round(x.avg*1e6) && p.sum===x.sum)? p.rank : i+1; });
+  return ok;
+}
+function fmtAvg(v){ return (Math.round(v*100)/100).toFixed(2).replace('.',','); }
+async function renderPeringkat(){
+  const el=document.getElementById('content');
+  const kepsek=isKepsek(), admin=effectiveCanEdit() && !kepsek, full=admin||kepsek;
+  const hrIds=myHomeroomClassIds();
+  if(!full && !hrIds.length){ el.innerHTML=`<div class="panel"><div class="empty-state">${icon('info',28)}<br>Halaman ini untuk wali kelas, Admin, dan Kepala Sekolah.</div></div>`; return; }
+  const Y=state.activeAcademicYearId, S=state.semester;
+  const classes=(full? activeOnly(state.allClasses).filter(c=>!/mutasi|keluar|lulus/i.test(c.name) && gradeLevelOfClass(c.id)) : hrIds.map(id=>state.allClasses.find(c=>c.id===id)).filter(Boolean)).slice().sort(classOrder);
+  const mode=full? (state.rankMode||'kelas') : 'kelas';
+  const levels=['VII','VIII','IX'].filter(g=>classes.some(c=>gradeLevelOfClass(c.id)===g));
+  if(mode==='kelas' && state.rankClass!=='__all' && !classes.some(c=>c.id===state.rankClass)) state.rankClass=full?'__all':(classes[0]||{}).id;
+  if(mode==='jenjang' && !levels.includes(state.rankLevel)) state.rankLevel=levels[0];
+  const topN=state.rankTop||10;
+  const targets=mode==='kelas'? (state.rankClass==='__all'? classes : classes.filter(c=>c.id===state.rankClass)) : mode==='jenjang'? classes.filter(c=>gradeLevelOfClass(c.id)===state.rankLevel) : classes;
+  const sel=(id,opts,cur)=>`<div class="ys-switch"><select id="${id}">${opts.map(([v,l])=>`<option value="${v}" ${String(v)===String(cur)?'selected':''}>${escapeHtml(l)}</option>`).join('')}</select></div>`;
+  const head=`<div class="home-head"><div><h1 class="hello">Peringkat Siswa</h1><p class="muted">Berdasarkan rata-rata Nilai Akhir semua mapel rapor · ${yearSemLabel()}</p></div>
+    <div class="hh-act">${yearSemSwitcher()}
+    ${full?`<div class="seg">${[['kelas','Per kelas'],['jenjang','Umum per jenjang'],['sekolah','Umum sekolah']].map(([k,l])=>`<button type="button" data-rmode="${k}" class="${mode===k?'on':''}">${l}</button>`).join('')}</div>`:''}
+    ${mode==='kelas'? sel('rk-class', [...(full?[['__all','Semua kelas (1–3)']]:[]), ...classes.map(c=>[c.id,c.name])], state.rankClass) : ''}
+    ${mode==='jenjang'? sel('rk-level', levels.map(g=>[g,'Kelas '+g]), state.rankLevel) : ''}
+    ${mode!=='kelas'? sel('rk-top', [[3,'3 besar'],[10,'10 besar'],[20,'20 besar'],[0,'Semua']], topN) : ''}
+    <button type="button" class="btn btn-outline" id="rk-refresh">${icon('repeat',15)} Hitung ulang</button></div></div>`;
+  const bind=()=>{
+    bindYearSem();
+    el.querySelectorAll('[data-rmode]').forEach(b=>b.addEventListener('click', ()=>{ state.rankMode=b.dataset.rmode; renderPeringkat(); }));
+    [['rk-class','rankClass'],['rk-level','rankLevel'],['rk-top','rankTop']].forEach(([id,k])=>{ const s=document.getElementById(id); if(s) s.addEventListener('change', ()=>{ state[k]=k==='rankTop'?Number(s.value):s.value; renderPeringkat(); }); });
+    document.getElementById('rk-refresh').addEventListener('click', ()=>{ RANK_CACHE.clear(); renderPeringkat(); });
+  };
+  if(!targets.length){ el.innerHTML=head+`<div class="panel"><div class="empty-state">Belum ada kelas.</div></div>`; bind(); return; }
+  const run=Symbol('rank'); state.rankRun=run;
+  const stillHere=()=>state.currentPage==='peringkat' && state.rankRun===run && Y===state.activeAcademicYearId && S===state.semester;
+  el.innerHTML=head+`<div class="panel"><div class="empty-state"><div class="big">⏳</div><span id="rk-prog">Menghitung nilai…</span><div class="muted sm">Peringkat umum menghitung semua kelas satu per satu (sekitar 1–2 menit). Hasil disimpan 10 menit.</div></div></div>`; bind();
+  const all=[];
+  try{
+    for(let i=0;i<targets.length;i++){
+      const p=document.getElementById('rk-prog'); if(p && targets.length>1) p.textContent=`Menghitung kelas ${targets[i].name} (${i+1} dari ${targets.length})…`;
+      const L=await rankClassData(targets[i].id, Y, S);
+      if(!stillHere()) return;
+      all.push(...L);
+    }
+  }catch(err){ if(!stillHere()) return; el.innerHTML=head+`<div class="panel"><div class="gate-error">Gagal menghitung peringkat: ${escapeHtml(errMsg(err))}. Periksa koneksi lalu klik Hitung ulang.</div></div>`; bind(); return; }
+  if(!stillHere()) return;
+  const medal=r=>r===1?'🥇 ':r===2?'🥈 ':r===3?'🥉 ':'';
+  const rowsOf=(L,withClass)=>L.map(x=>`<tr${x.rank<=3?' style="font-weight:600"':''}><td>${medal(x.rank)}${x.rank}</td><td>${escapeHtml(x.name)}</td><td>${escapeHtml(x.nis)}</td>${withClass?`<td>${escapeHtml(x.className)}</td>`:''}<td>${x.n}</td><td>${Math.round(x.sum*100)/100}</td><td><b>${fmtAvg(x.avg)}</b></td></tr>`).join('');
+  let body='', title='', exportRows=[];
+  const notRanked=all.filter(x=>!x.ok);
+  if(mode==='kelas' && state.rankClass==='__all'){
+    title='Peringkat 1–3 per kelas';
+    const per=targets.map(c=>({c, R:rankList(all.filter(x=>x.classId===c.id)).filter(x=>x.rank<=3)}));
+    body=`<table class="tbl-v2"><thead><tr><th>Kelas</th><th>Peringkat</th><th>Nama</th><th>NIS</th><th>Rata-rata</th></tr></thead><tbody>${per.map(({c,R})=>R.length? R.map((x,i)=>`<tr>${i===0?`<td rowspan="${R.length}"><b>${escapeHtml(c.name)}</b></td>`:''}<td>${medal(x.rank)}${x.rank}</td><td>${escapeHtml(x.name)}</td><td>${escapeHtml(x.nis)}</td><td><b>${fmtAvg(x.avg)}</b></td></tr>`).join('') : `<tr><td><b>${escapeHtml(c.name)}</b></td><td colspan="4" class="muted">Belum ada siswa dengan nilai lengkap</td></tr>`).join('')}</tbody></table>`;
+    exportRows=[['Kelas','Peringkat','Nama','NIS','Jumlah mapel','Jumlah nilai','Rata-rata'], ...per.flatMap(({c,R})=>R.map(x=>[c.name,x.rank,x.name,x.nis,x.n,Math.round(x.sum*100)/100,Math.round(x.avg*100)/100]))];
+  } else {
+    const R=rankList(all); const withClass=mode!=='kelas';
+    const shown=mode==='kelas'||!topN? R : R.filter(x=>x.rank<=topN);
+    title=mode==='kelas'? 'Peringkat kelas '+(targets[0]||{}).name : mode==='jenjang'? `Peringkat umum kelas ${state.rankLevel}${topN?` (${topN} besar)`:''}` : `Peringkat umum sekolah${topN?` (${topN} besar)`:''}`;
+    body=`<table class="tbl-v2"><thead><tr><th>Peringkat</th><th>Nama</th><th>NIS</th>${withClass?'<th>Kelas</th>':''}<th>Mapel</th><th>Jumlah</th><th>Rata-rata</th></tr></thead><tbody>${rowsOf(shown,withClass)||`<tr><td colspan="7" class="empty-state">Belum ada siswa dengan nilai lengkap.</td></tr>`}</tbody></table>`;
+    exportRows=[['Peringkat','Nama','NIS',...(withClass?['Kelas']:[]),'Jumlah mapel','Jumlah nilai','Rata-rata'], ...shown.map(x=>[x.rank,x.name,x.nis,...(withClass?[x.className]:[]),x.n,Math.round(x.sum*100)/100,Math.round(x.avg*100)/100])];
+  }
+  const nr=notRanked.length? `<details class="panel"><summary><b>${notRanked.length} siswa belum diberi peringkat</b> <span class="muted sm">(nilai belum lengkap — peringkat bisa berubah setelah dilengkapi)</span></summary><div class="tablewrap"><table class="tbl-v2"><thead><tr><th>Nama</th><th>Kelas</th><th>Keterangan</th></tr></thead><tbody>${notRanked.slice().sort((a,b)=>classOrder({name:a.className},{name:b.className})||String(a.name).localeCompare(String(b.name),'id')).map(x=>`<tr><td>${escapeHtml(x.name)}</td><td>${escapeHtml(x.className)}</td><td class="muted sm">${escapeHtml(x.why)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
+  el.innerHTML=head+`${notRanked.length?`<div class="flow-note">${icon('alert',16)} <b>${notRanked.length}</b> siswa belum lengkap nilainya sehingga belum diberi peringkat. Sebaiknya peringkat diambil final setelah semua mapel <b>Siap cetak</b> di Kesiapan Nilai Kelas.</div>`:''}
+    <div class="panel" id="rk-panel"><div class="tc-h"><b>${escapeHtml(title)}</b><span style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn btn-outline btn-sm" id="rk-print">${icon('print',14)} Cetak</button><button type="button" class="btn btn-outline btn-sm" id="rk-xlsx">${icon('download',14)} Unduh Excel</button></span></div>
+    <div class="tablewrap">${body}</div></div>${nr}
+    <div class="helptext">Peringkat = urutan rata-rata Nilai Akhir semua mapel rapor (sama dengan Leger). Rata-rata sama → jumlah nilai lebih besar di atas; bila keduanya sama, peringkatnya sama. Peringkat tidak dicetak di rapor (Kurikulum Merdeka); untuk keperluan internal sekolah.</div>`;
+  bind();
+  document.getElementById('rk-print').addEventListener('click', ()=>{
+    const w=window.open('','_blank'); if(!w){ toast('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini.','err'); return; }
+    const tbl=document.querySelector('#rk-panel .tablewrap').innerHTML;
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font-family:Arial,sans-serif;font-size:11pt;margin:15mm;color:#000}h2{margin:0 0 4px;font-size:14pt}p{margin:0 0 10px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #555;padding:4px 6px;text-align:left}th{background:#eee}</style></head><body><h2>${escapeHtml(title)}</h2><p>${yearSemLabel()}</p>${tbl}<`+`/body><`+`/html>`);
+    w.document.close(); w.focus(); setTimeout(()=>w.print(),300);
+  });
+  document.getElementById('rk-xlsx').addEventListener('click', async()=>{
+    try{
+      const XLSX=await loadXlsxLib();
+      const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[title],[yearSemLabel().replace(/&amp;/g,'&')],[],...exportRows]), 'Peringkat');
+      if(notRanked.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Nama','Kelas','Keterangan'],...notRanked.map(x=>[x.name,x.className,x.why])]), 'Belum diberi peringkat');
+      const buf=XLSX.write(wb,{type:'array',bookType:'xlsx'});
+      downloadBlob(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}), title.replace(/[^\w\- ]+/g,'').replace(/\s+/g,'-')+'.xlsx');
+    }catch(err){ toast('Gagal membuat Excel: '+errMsg(err),'err'); }
+  });
+}
+
 /* ================= ROUTER ================= */
 const RENDERERS={
-  pantau:renderPantau, kesiapan_nilai:renderKesiapan,
+  pantau:renderPantau, kesiapan_nilai:renderKesiapan, peringkat:renderPeringkat,
   dashboard:renderDashboard, kelas:renderKelas, siswa:renderSiswa, mapel:renderMapel, komponen:renderKomponen,
   input:renderInput, konversi:renderKonversi, simulasi:renderSimulasi, akhir:renderAkhir,
   rekap:renderRekap, analisis:renderAnalisis, deskripsi:renderDeskripsi, export:renderExport, riwayat:renderRiwayat, periode:renderPeriode, assignment:renderPenugasanGuru, pengaturan:renderPengaturan, kktp:renderKKTP, pengguna:renderPengguna, wali_kelas:renderWaliKelas, identitas_sekolah:renderIdentitasSekolah, tentang:renderTentang,
@@ -8699,7 +8813,7 @@ function render(){
     document.getElementById('ctx-retry').addEventListener('click',()=>{ state.loadedCtxKey=null; state.ctxError=null; render(); });
     return;
   }
-  if(!isAdmin && (!state.classes.length || !state.subjects.length) && !(['dashboard','kesiapan_nilai','kehadiran','kokurikuler','ekskul','prestasi','catatan_wali','status_rapor','rapor_siswa','leger','kenaikan_kelas','mapel_pilihan','serah_terima'].includes(state.currentPage) && myHomeroomClassIds().length>0)){
+  if(!isAdmin && (!state.classes.length || !state.subjects.length) && !(['dashboard','kesiapan_nilai','peringkat','kehadiran','kokurikuler','ekskul','prestasi','catatan_wali','status_rapor','rapor_siswa','leger','kenaikan_kelas','mapel_pilihan','serah_terima'].includes(state.currentPage) && myHomeroomClassIds().length>0)){
     const y=(state.academicYears.find(v=>v.id===state.activeAcademicYearId)||{}).name||'-';
     document.getElementById('content').innerHTML=`<div class="panel"><div class="empty-state"><div class="big">⏳</div>Belum ada assignment Guru untuk Tahun Pelajaran ${escapeHtml(y)} · Semester ${escapeHtml(state.semester)}.<br><span class="muted">Silakan hubungi Admin untuk membuat penugasan Guru.</span></div></div>`;
     return;
