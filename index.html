@@ -218,7 +218,7 @@
   .btn-danger{background:transparent; border-color:var(--red-600); color:var(--red-600);}
   .btn-danger:hover{background:var(--red-100);}
   .btn-sm{padding:5px 10px; font-size:12.5px; border-radius:6px;}
-  .btn-block{width:100%; justify-content:center;}
+  .btn-block{width:100%; justify-content:center; white-space:normal; text-align:center; line-height:1.3;} /* v2.1.5: label panjang dibungkus */
   .btn:disabled{opacity:.5; cursor:not-allowed;}
   .cards{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:20px;}
   .card{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); padding:16px;}
@@ -2778,6 +2778,13 @@ function gradeComponentItems(componentId){
 // berbobot > 0% yang belum berisi nilai sama sekali (mis. STS/SAS) wajib: minimal kolom pertamanya dihitung.
 // Tanpa ini kelengkapan tampil 100% padahal Nilai Akhir menghitung komponen kosong sebagai 0.
 // Metode Persentase TP tidak memakai bobot komponen, jadi aturan ini tidak berlaku di sana.
+// v2.1.5: nama komponen ringkas untuk label tombol (Sumatif Tengah/Akhir Semester → STS/SAS).
+function compShortName(n){
+  const t=String(n||'').trim();
+  if(/tengah\s+semester|^(sts|pts)$/i.test(t)) return 'STS';
+  if(/akhir\s+semester|^(sas|pas)$/i.test(t)) return 'SAS';
+  return t;
+}
 function requiredItems(items, comps, usedIds, method){
   const used=items.filter(i=>usedIds.has(i.id));
   if(method==='PERSENTASE_TP') return {req:used, emptyComps:[]};
@@ -7966,7 +7973,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.1.4';
+const APP_VERSION='2.1.5';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -8258,7 +8265,7 @@ async function loadProgress(force){
       else if(!tpCount) next={label:'Tambah CP & TP', page:'cp_tp'};
       else if(!linked) next={label:'Tautkan kolom nilai ke TP', page:'cp_tp'};
       else if(its.length && !used.length) next={label:'Mulai isi nilai', page:'input'};
-      else if(RQ.emptyComps.length) next={label:`Isi nilai ${RQ.emptyComps.join(', ')} (${expected-filled} kotak kosong)`, page:'input'};
+      else if(RQ.emptyComps.length) next={label:`Isi nilai ${RQ.emptyComps.map(compShortName).join(', ')} (${expected-filled} kotak kosong)`, page:'input'};
       else if(filled<expected) next={label:`Isi nilai (${expected-filled} kotak kosong)`, page:'input'};
       else if(desc<studs.length) next={label:`Simpan deskripsi (${studs.length-desc} siswa)`, page:'deskripsi'};
       const teachers=asgList.filter(a=>a.class_id===cid && a.subject_id===sid).map(a=>a.teacher_id);
