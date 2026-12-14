@@ -2773,6 +2773,23 @@ function openMapelModal(existing){
 function gradeComponentItems(componentId){
   return state.gradeComponentItems.filter(x=>x.grade_component_id===componentId).sort((a,b)=>Number(a.sequence)-Number(b.sequence));
 }
+// v2.1.3: kolom yang wajib diisi. Kolom cadangan kosong tetap tidak dihitung (v2.0.3), TETAPI komponen
+// berbobot > 0% yang belum berisi nilai sama sekali (mis. STS/SAS) wajib: minimal kolom pertamanya dihitung.
+// Tanpa ini kelengkapan tampil 100% padahal Nilai Akhir menghitung komponen kosong sebagai 0.
+// Metode Persentase TP tidak memakai bobot komponen, jadi aturan ini tidak berlaku di sana.
+function requiredItems(items, comps, usedIds, method){
+  const used=items.filter(i=>usedIds.has(i.id));
+  if(method==='PERSENTASE_TP') return {req:used, emptyComps:[]};
+  const usedComp=new Set(used.map(i=>i.grade_component_id));
+  const req=used.slice(), emptyComps=[];
+  comps.slice().sort((a,b)=>Number(a.sequence||0)-Number(b.sequence||0)).forEach(c=>{
+    if(!(Number(c.weight||0)>0) || usedComp.has(c.id)) return;
+    const first=items.filter(i=>i.grade_component_id===c.id).sort((a,b)=>Number(a.sequence||0)-Number(b.sequence||0))[0];
+    if(!first) return;
+    req.push(first); emptyComps.push(c.name||'komponen');
+  });
+  return {req, emptyComps};
+}
 function gradeComponentWeightSum(){ return state.gradeComponents.reduce((a,c)=>a+Number(c.weight||0),0); }
 /* ---------- Terapkan komponen ke semua kelas dan mapel (v1.66) ----------
    Komponen disusun dengan cara biasa di satu kelas–mapel, lalu struktur yang sama (nama, bobot,
@@ -6481,7 +6498,7 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
       const row=scoresRows.find(r=>r.grade_component_item_id===it.id);
       if(row) tpScores.push({tpId:it.learning_objective_id, value:Number(row.value)});
     }));
-    let base=0;
+    let base=0; const missingComps=[];
     const assessed=new Set(tpItems.filter(it=>scoredItemIds.has(it.id) && myComponents.some(c=>c.id===it.grade_component_id)).map(it=>it.learning_objective_id));
     const pct=period.processing_method==='PERSENTASE_TP' ? tpPercentScore(tpScores, kktp, assessed) : null;
     if(pct!==null){
@@ -6494,6 +6511,7 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
           return row? Number(row.value) : undefined;
         }).filter(v=>v!==undefined);
         if(vals.length){ const avg=vals.reduce((a,b)=>a+b,0)/vals.length; base += avg*(Number(gc.weight||0)/100); }
+        else if(Number(gc.weight||0)>0 && items.length) missingComps.push(gc.name||'komponen'); // v2.1.3: dihitung 0
       });
     } else {
       let legacyHit=false;
@@ -6521,12 +6539,9 @@ async function buildRaporData(studentId, classId, yearId, semester, opts={}){
       description = tp && tp.suggestion ? tp.suggestion : '';
       descSource = description ? 'auto' : 'none';
     }
-    results.push({
-      subjectName: subject.name,
-      final: roundFinal(final),
-      description,
-      descSource
-    });
+    const row={subjectName: subject.name, final: roundFinal(final), description, descSource};
+    if(missingComps.length && !convRow) row.missingComps=missingComps; // v2.1.3
+    results.push(row);
   });
   if(opts.includeEmpty){
     const withPeriod=new Set(periodList.map(p=>p.subject_id));
@@ -6998,6 +7013,7 @@ async function renderRaporPreview(studentIds, classId, yearId, semester){
     if(o.body && d.kokurikulerText && d.kokurikulerText.auto) warns.push(`${nm}: ${d.kokurikulerText.text?'paragraf Kokurikuler disusun otomatis dari tema & checklist dimensi (catatan naratif wali kelas belum diisi)':'Kokurikuler belum diisi sama sekali'}`);
     if(o.body){ const autoDesc=(d.grades||[]).filter(g=>g.descSource==='auto'); if(autoDesc.length) warns.push(`${nm}: Capaian Kompetensi ${autoDesc.length} mapel masih memakai deskripsi otomatis karena belum disimpan guru mapel (${autoDesc.slice(0,4).map(g=>g.subjectName).join(', ')}${autoDesc.length>4?', ...':''})`); }
     if(o.body){ const noDesc=(d.grades||[]).filter(g=>g.descSource==='none'); if(noDesc.length) warns.push(`${nm}: Capaian Kompetensi ${noDesc.length} mapel masih KOSONG karena belum ada nilai pada kolom yang ditautkan ke TP dan guru belum menulis deskripsi (${noDesc.slice(0,4).map(g=>g.subjectName).join(', ')}${noDesc.length>4?', ...':''})`); }
+    if(o.body){ const mc=(d.grades||[]).filter(g=>g.missingComps); if(mc.length) warns.push(`${nm}: Nilai Akhir BELUM BENAR karena komponen berbobot belum ada nilainya (dihitung 0): ${mc.slice(0,4).map(g=>g.subjectName+' – '+g.missingComps.join(', ')).join('; ')}${mc.length>4?'; ...':''}`); }
     if(o.body){ const kosong=(d.grades||[]).filter(g=>g.final===null); if(kosong.length) warns.push(`${nm}: ${kosong.length} mapel belum ada nilai sehingga kosong di rapor (${kosong.slice(0,4).map(g=>g.subjectName).join(', ')}${kosong.length>4?', ...':''})`); }
     if(!d.issueDate) noDate=true;
     if(!d.identityDate) noIdDate=true;
@@ -7949,7 +7965,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.1.2';
+const APP_VERSION='2.1.3';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -8107,10 +8123,11 @@ function flowStatus(){
   // v2.0.3: kolom cadangan yang belum berisi nilai satu pun tidak dihitung.
   const usedIds=new Set(state.scoresRows.map(r=>r.grade_component_item_id).filter(Boolean));
   const used=items.filter(i=>usedIds.has(i.id));
+  const RQ=requiredItems(items, state.gradeComponents||[], usedIds, (state.gradePeriod||{}).processing_method); // v2.1.3
   const list=studentsInActiveSubject();
-  const ids=new Set(list.map(s=>s.id)), itemIds=new Set(used.map(i=>i.id));
+  const ids=new Set(list.map(s=>s.id)), itemIds=new Set(RQ.req.map(i=>i.id));
   const filled=new Set(state.scoresRows.filter(r=>ids.has(r.student_id) && itemIds.has(r.grade_component_item_id)).map(r=>r.student_id+'|'+r.grade_component_item_id)).size;
-  const expected=list.length*used.length;
+  const expected=list.length*RQ.req.length;
   const finals=list.filter(s=>hasActiveScore(s.id)).length;
   const desc=state.descriptionsRows.filter(r=>ids.has(r.student_id) && String(r.text||'').trim()).length;
   return [
@@ -8118,7 +8135,7 @@ function flowStatus(){
     {page:'cp_tp', label:'Tautan TP', sub:!tps.length?'belum ada TP':tpLeft.length?`${tpLeft.length} TP belum ditautkan`:`${tps.length} TP tertaut`, done:tps.length>0 && !tpLeft.length,
       tip:tpLeft.length?'Belum ditautkan ke kolom nilai: '+tpLeft.map(t=>t.code||t.description).join(', '):`${linked} dari ${items.length} kolom ditautkan; kolom lain (mis. STS, SAS, kolom cadangan) tidak wajib.`},
     {page:'input', label:'Input Nilai', sub:used.length?`${filled}/${expected} terisi`:'belum ada nilai', done:expected>0 && filled>=expected,
-      tip:`${used.length} kolom sudah dipakai dari ${items.length} kolom. Kolom yang belum berisi nilai satu pun tidak dihitung.`},
+      tip:`${used.length} kolom sudah dipakai dari ${items.length} kolom. Kolom cadangan yang belum berisi nilai tidak dihitung, kecuali komponen berbobot yang belum ada nilainya sama sekali${RQ.emptyComps.length?` (belum diisi: ${RQ.emptyComps.join(', ')})`:''}.`},
     {page:'akhir', label:'Nilai Akhir', sub:`${finals}/${list.length} siswa`, done:list.length>0 && finals>=list.length},
     {page:'deskripsi', label:'Deskripsi', sub:`${desc}/${list.length} tersimpan`, done:list.length>0 && desc>=list.length},
   ];
@@ -8185,7 +8202,7 @@ async function loadProgress(force){
     const [asgR, hrR, gpR, ssR, dsR, scR, rsR, prR, rdR] = await Promise.all([
       teacher? {data:myAsg} : fetchAllById(()=>f(sb.from('teacher_assignments').select('id,teacher_id,class_id,subject_id')).order('id')),
       teacher? {data:state.homeroomAssignments.filter(a=>a.academic_year_id===Y && a.semester===S)} : fetchAllById(()=>f(sb.from('homeroom_assignments').select('id,teacher_id,class_id')).order('id')),
-      fetchAllById(()=>f(sb.from('grade_periods').select('id,class_id,subject_id,status')).order('id')),
+      fetchAllById(()=>f(sb.from('grade_periods').select('id,class_id,subject_id,status,processing_method')).order('id')),
       fetchAllById(()=>f(sb.from('student_subjects').select('id,student_id,class_id,subject_id')).order('id')),
       fetchAllById(()=>f(sb.from('descriptions').select('id,student_id,class_id,subject_id,text')).order('id')),
       fetchAllById(()=>f(sb.from('scores').select('id,student_id,class_id,subject_id,grade_component_item_id')).order('id')),
@@ -8194,12 +8211,13 @@ async function loadProgress(force){
       sb.from('report_settings').select('issue_date').eq('academic_year_id',Y).eq('semester',S).maybeSingle(),
     ]);
     const periods=safe(gpR)||[];
-    const comps=periods.length? await inChunks('grade_components','grade_period_id',periods.map(x=>x.id),'id,grade_period_id,name') : [];
-    const items=comps.length? await inChunks('grade_component_items','grade_component_id',comps.map(x=>x.id),'id,grade_component_id,learning_objective_id,name') : [];
+    const comps=periods.length? await inChunks('grade_components','grade_period_id',periods.map(x=>x.id),'id,grade_period_id,name,weight,sequence') : [];
+    const items=comps.length? await inChunks('grade_component_items','grade_component_id',comps.map(x=>x.id),'id,grade_component_id,learning_objective_id,name,sequence') : [];
     const asg=safe(asgR)||[], hr=safe(hrR)||[], ss=safe(ssR)||[], ds=safe(dsR)||[], sc=safe(scR)||[], rs=safe(rsR), prof=safe(prR)||[];
     const compById=new Map(comps.map(c=>[c.id,c]));
     const itemsByPeriod={}; items.forEach(it=>{ const c=compById.get(it.grade_component_id); if(c) (itemsByPeriod[c.grade_period_id]=itemsByPeriod[c.grade_period_id]||[]).push({...it, compName:c.name}); });
     const periodBy=new Map(periods.map(x=>[x.class_id+'|'+x.subject_id,x]));
+    const compsByPeriod={}; comps.forEach(c=>{ (compsByPeriod[c.grade_period_id]=compsByPeriod[c.grade_period_id]||[]).push(c); });
     const scoreBy={}; sc.forEach(r=>{ const k=r.class_id+'|'+r.subject_id; (scoreBy[k]=scoreBy[k]||[]).push(r); });
     const descBy={}; ds.forEach(r=>{ if(!String(r.text||'').trim()) return; const k=r.class_id+'|'+r.subject_id; (descBy[k]=descBy[k]||new Set()).add(r.student_id); });
     const activeClasses=activeOnly(state.allClasses).filter(c=>!/mutasi|keluar|lulus/i.test(c.name));
@@ -8220,9 +8238,10 @@ async function loadProgress(force){
       const its=per? (itemsByPeriod[per.id]||[]) : [];
       const usedIds=new Set(rows.map(r=>r.grade_component_item_id));
       const used=its.filter(i=>usedIds.has(i.id));            // v2.0.3: kolom cadangan kosong tidak dihitung
-      const itIds=new Set(used.map(i=>i.id));
+      const RQ=per? requiredItems(its, compsByPeriod[per.id]||[], usedIds, per.processing_method) : {req:[], emptyComps:[]}; // v2.1.3
+      const itIds=new Set(RQ.req.map(i=>i.id));
       const filled=new Set(rows.filter(r=>sIds.has(r.student_id) && itIds.has(r.grade_component_item_id)).map(r=>r.student_id+'|'+r.grade_component_item_id)).size;
-      const expected=studs.length*used.length;
+      const expected=studs.length*RQ.req.length;
       const linked=its.filter(i=>i.learning_objective_id).length;
       const grade=gradeLevelOfClass(cid);
       const cps=(state.learningOutcomes||[]).filter(c=>c.subject_id===sid && !isArchived(c) && cpForGrade(c,grade));
@@ -8238,6 +8257,7 @@ async function loadProgress(force){
       else if(!tpCount) next={label:'Tambah CP & TP', page:'cp_tp'};
       else if(!linked) next={label:'Tautkan kolom nilai ke TP', page:'cp_tp'};
       else if(its.length && !used.length) next={label:'Mulai isi nilai', page:'input'};
+      else if(RQ.emptyComps.length) next={label:`Isi nilai ${RQ.emptyComps.join(', ')} (${expected-filled} kotak kosong)`, page:'input'};
       else if(filled<expected) next={label:`Isi nilai (${expected-filled} kotak kosong)`, page:'input'};
       else if(desc<studs.length) next={label:`Simpan deskripsi (${studs.length-desc} siswa)`, page:'deskripsi'};
       const teachers=asgList.filter(a=>a.class_id===cid && a.subject_id===sid).map(a=>a.teacher_id);
@@ -8245,7 +8265,7 @@ async function loadProgress(force){
       // siswa beragama itu, dibuka lewat Buka Periode Massal) → dianggap tidak diajarkan, tidak dihitung sama sekali.
       if(!teachers.length && !rows.length && !desc && !studs.length) return null;
       return {classId:cid, subjectId:sid, className:cls.name, subjectName:subjectDisplayName(sub), grade, period:per, students:studs.length, items:its.length,
-        filled, expected, linked, tpLeft, tpCount, used:used.length, desc, pct:Math.min(100,pct), next, teachers,
+        filled, expected, linked, tpLeft, tpCount, used:used.length, desc, emptyComps:RQ.emptyComps, pct:Math.min(100,pct), next, teachers,
         orphan:!teachers.length && !rows.length && !desc}; // v2.0.5: tanpa guru pengampu & tanpa data → tidak dihitung
     };
     pairKeys.forEach(k=>{ const x=buildPair(k, asg); if(x) pairs.push(x); });
