@@ -1068,13 +1068,20 @@ function subjectRank(name){
 function isMulokSubject(name){ return subjectRank(name)===13; }
 function compareSubjectNames(a,b){ return subjectRank(a)-subjectRank(b) || String(a).localeCompare(String(b),'id'); }
 
+// v2.1.6: agama siswa dari Identitas Siswa (Admin/wali) atau dari fungsi baca-saja Tahap 46 (guru mapel).
+function religionOf(studentId){ return (identityOf(studentId)||{}).religion || (state.religionMap && state.religionMap.get(studentId)) || null; }
+function sameReligion(a,b){ return String(a||'').trim().toLowerCase()===String(b||'').trim().toLowerCase(); }
+// v2.1.6: siswa beragama lain TIDAK mengikuti mapel agama meskipun sudah ada nilainya (nilai salah input);
+// nilai itu tidak dipakai di rapor/leger/peringkat dan ditampilkan sebagai peringatan di Input Nilai.
+function religionMismatch(studentId, subject){
+  if(((subject && subject.participation) || 'SEMUA')!=='AGAMA' || !subject.religion) return false;
+  const rel=religionOf(studentId);
+  return !!rel && !sameReligion(rel, subject.religion);
+}
 function studentTakesSubject(studentId, subject, enrollments, hasData){
   const p=(subject && subject.participation) || 'SEMUA';
+  if(p==='AGAMA') return !religionMismatch(studentId, subject);
   if(p==='SEMUA' || hasData) return true;
-  if(p==='AGAMA'){
-    const rel=(identityOf(studentId)||{}).religion;
-    return !rel || !subject.religion || rel===subject.religion;
-  }
   return (enrollments||[]).some(r=>r.student_id===studentId && r.subject_id===subject.id);
 }
 function studentsInActiveSubject(){
@@ -1430,6 +1437,9 @@ async function loadMaster(){
   state.classHistory=pick(classHist,state.classHistory);
   await loadPrintLevels();
   state.studentIdentity=pick(identRows,state.studentIdentity); // RLS: hanya Admin & Wali Kelas terkait yang menerima baris
+  // v2.1.6: guru mapel tidak bisa membaca Identitas Siswa; agama siswa kelas yang diajar diambil lewat
+  // fungsi baca-saja Tahap 46. Bila fungsi belum dipasang, abaikan (perilaku lama).
+  if(isTeacher()){ try{ const r=await sb.rpc('agama_siswa_saya'); if(!r.error && Array.isArray(r.data)) state.religionMap=new Map(r.data.filter(x=>x.religion).map(x=>[x.student_id,x.religion])); }catch(_){ /* abaikan */ } }
   if(settings && settings.error) loadErrs.push(errMsg(settings.error));
   else state.kkm = settings.data? Number(settings.data.kkm) : 70;
   if(loadErrs.length) toast('Sebagian data gagal dimuat ('+loadErrs[0]+'). Periksa koneksi, lalu muat ulang halaman.','err');
@@ -3237,6 +3247,34 @@ function layoutScoreGrid(){
   if(r1) wrap.style.setProperty('--r1h', r1.offsetHeight+'px');
 }
 window.addEventListener('resize', ()=>layoutScoreGrid());
+// v2.1.6: nilai mapel agama yang terisi untuk siswa beragama lain (salah input) — tidak dipakai di rapor.
+function wrongReligionStudents(){
+  const subj=state.allSubjects.find(x=>x.id===state.activeSubjectId);
+  if(!subj || subj.participation!=='AGAMA') return [];
+  const withData=new Set([...state.scoresRows, ...state.conversionsRows, ...state.descriptionsRows.filter(r=>String(r.text||'').trim())].map(r=>r.student_id));
+  return studentsInClass(state.activeClassId).filter(st=>withData.has(st.id) && religionMismatch(st.id, subj));
+}
+function wrongReligionNoteHtml(canClean){
+  const L=wrongReligionStudents(); if(!L.length) return '';
+  const subj=state.allSubjects.find(x=>x.id===state.activeSubjectId)||{};
+  return `<div class="flow-note">⚠️ <strong>${L.length} siswa beragama lain</strong> memiliki nilai di mapel ${escapeHtml(subjectDisplayName(subj))}: ${escapeHtml(L.slice(0,10).map(s=>s.name+' ('+religionOf(s.id)+')').join(', '))}${L.length>10?', …':''}.
+    Siswa ini tidak ditampilkan di daftar dan nilainya <strong>tidak dipakai</strong> di rapor, leger, maupun peringkat.${canClean?` <button type="button" class="btn btn-outline btn-sm" id="wr-clean">Hapus nilai salah input (${L.length} siswa)</button>`:''}</div>`;
+}
+function bindWrongReligionClean(rerender){
+  const b=document.getElementById('wr-clean'); if(!b) return;
+  b.addEventListener('click', async()=>{
+    const L=wrongReligionStudents(); if(!L.length) return;
+    if(!confirm(`Hapus nilai, nilai konversi, dan deskripsi mapel ini untuk ${L.length} siswa beragama lain?\n\n${L.map(s=>'- '+s.name).join('\n')}\n\nHanya data mapel & kelas ini yang dihapus. Tindakan tercatat di Riwayat Perubahan.`)) return;
+    b.disabled=true;
+    const ids=L.map(s=>s.id);
+    for(const t of ['scores','conversions','descriptions']){
+      const {error}=await sb.from(t).delete().eq('academic_year_id',state.activeAcademicYearId).eq('semester',state.semester).eq('class_id',state.activeClassId).eq('subject_id',state.activeSubjectId).in('student_id',ids);
+      if(error){ toast('Gagal menghapus: '+errMsg(error),'err'); b.disabled=false; return; }
+    }
+    toast(`Nilai salah input untuk ${L.length} siswa dihapus.`,'ok');
+    await loadContextData(); rerender();
+  });
+}
 function renderInput(){
   const total=componentWeightSum();
   const editable=canEditScores();
@@ -3400,6 +3438,7 @@ function renderInput(){
       ${total!==100?`<div class="flow-note">Total bobot komponen saat ini ${total}%, bukan 100%. Nilai Dasar mungkin tidak akurat — atur ulang di menu Komponen Penilaian.</div>`:''}
       <div class="helptext">${dynamicHelp}</div>
       ${tpMissingNoteHtml()}
+      ${wrongReligionNoteHtml(editable && !locked)}
       <div class="helptext" style="margin-top:-4px;">Kolom <strong>Nama</strong> tetap terlihat saat tabel digeser ke samping (geser dengan batang di bawah tabel, Shift + roda tetikus, atau usap di HP). Tekan <strong>Enter</strong> untuk pindah ke siswa berikutnya pada kolom yang sama.</div>
       <div class="score-wrap" id="score-wrap"><table>
         <thead>
@@ -3410,6 +3449,7 @@ function renderInput(){
       </table></div>
     </div>`;
   bindCtxBar(renderInput);
+  bindWrongReligionClean(renderInput);
 
   // ---------- Template & impor nilai (v1.73 CSV, v1.74 Excel) ----------
   // Satu kolom per item nilai, urut seperti di layar. Nilai yang sudah ada ikut terisi.
@@ -6567,7 +6607,7 @@ function emptyGradeRow(subject){ return {subjectName:subject.name, final:null, d
 // yang khusus satu agama tidak ditampilkan agar rapor tidak memuat semua mapel agama.
 function emptyRowAllowed(studentId, subject){
   if(((subject && subject.participation) || 'SEMUA')!=='AGAMA' || !subject.religion) return true;
-  return !!(identityOf(studentId)||{}).religion;
+  return !!religionOf(studentId);
 }
 
 // v2.0.15: data yang sama untuk semua murid satu kelas (profil sekolah, wali kelas, tanggal rapor, tema)
@@ -7973,7 +8013,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.1.5';
+const APP_VERSION='2.1.6';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
