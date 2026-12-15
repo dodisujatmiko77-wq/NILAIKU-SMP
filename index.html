@@ -7598,15 +7598,85 @@ function renderLeger(){
   document.getElementById('lg-kelas')?.addEventListener('change', e=>{ state.activeClassId=e.target.value||null; savePrefs(); renderLeger(); });
 
   document.getElementById('print-leger')?.addEventListener('click', ()=>{
-    document.body.classList.add('printing-rekap');
-    const cleanup=()=>{ document.body.classList.remove('printing-rekap'); window.removeEventListener('afterprint',cleanup); };
-    window.addEventListener('afterprint',cleanup);
-    window.print();
-    setTimeout(()=>document.body.classList.remove('printing-rekap'),1500);
+    const L=state.legerData;
+    if(!L || L.key!==state.activeAcademicYearId+'|'+state.semester+'|'+state.activeClassId){ toast('Leger belum selesai dimuat.','err'); return; }
+    printLegerSheet(L);
   });
 
   if(!state.activeClassId || !state.activeAcademicYearId) return;
   loadLeger(state.activeClassId, state.activeAcademicYearId, state.semester);
+}
+
+// v2.1.7: cetak Leger di jendela tersendiri — huruf terbaca (bukan gaya Rekap 7 px / A3), singkatan mapel
+// + keterangan, Jumlah, Rata-rata, Peringkat kelas (aturan sama dengan halaman Peringkat), tanda tangan.
+function legerAbbr(name){
+  const n=String(name||'');
+  const rules=[[/agama\s+islam/i,'PAI'],[/agama\s+(kristen|protestan)/i,'PAK'],[/katolik/i,'PAKat'],[/agama\s+hindu/i,'PAH'],[/agama\s+budd?ha/i,'PAB'],[/khonghucu|konghucu/i,'PAKh'],[/agama/i,'PABP'],
+    [/pancasila/i,'PPKn'],[/bahasa\s+indonesia/i,'B.Ind'],[/matematika/i,'MTK'],[/pengetahuan\s+alam/i,'IPA'],[/pengetahuan\s+sosial/i,'IPS'],[/bahasa\s+inggris/i,'B.Ing'],
+    [/jasmani|olahraga/i,'PJOK'],[/informatika/i,'INF'],[/koding|kecerdasan\s+artifisial/i,'KKA'],[/seni\s+budaya/i,'SBdP'],[/seni\s+musik/i,'S.Musik'],[/seni\s+rupa/i,'S.Rupa'],
+    [/seni\s+tari/i,'S.Tari'],[/seni\s+teater/i,'S.Teater'],[/prakarya/i,'PKY'],[/bahasa\s+lampung/i,'B.Lpg'],[/bahasa\s+arab/i,'B.Arab']];
+  for(const [re,a] of rules) if(re.test(n)) return a;
+  return subjectShort(n);
+}
+async function printLegerSheet(L){
+  const w=window.open('','_blank'); if(!w){ toast('Jendela cetak diblokir browser. Izinkan pop-up untuk situs ini.','err'); return; }
+  w.document.write('<p style="font-family:Arial,sans-serif">Menyiapkan leger…</p>');
+  const {classId, yearId, semester, perStudent, subjects}=L;
+  const kelas=state.allClasses.find(c=>c.id===classId)||{}, tahun=state.academicYears.find(y=>y.id===yearId)||{};
+  let sp={}, waliName='', waliNip='', issue=null;
+  try{
+    const [spR, haR, rsR]=await Promise.all([
+      sharedOnce('sp', ()=>sb.from('school_profile').select('*').eq('id',1).maybeSingle()),
+      sharedOnce('ha|'+yearId+'|'+semester+'|'+classId, ()=>sb.from('homeroom_assignments').select('*').eq('academic_year_id',yearId).eq('semester',semester).eq('class_id',classId)),
+      sharedOnce('rs|'+yearId+'|'+semester, ()=>sb.from('report_settings').select('issue_date,identity_date').eq('academic_year_id',yearId).eq('semester',semester).maybeSingle())]);
+    sp=(spR&&spR.data)||{}; issue=rsR&&rsR.data? rsR.data.issue_date : null;
+    const hr=(haR&&haR.data)||[];
+    if(hr.length){ const {data:wp}=await sharedOnce('wali|'+hr[0].teacher_id, ()=>sb.from('profiles').select('name,email,nip').eq('id', hr[0].teacher_id).maybeSingle()); if(wp){ waliName=wp.name||wp.email||''; waliNip=wp.nip?String(wp.nip).trim():''; } }
+  }catch(_){ /* kop & tanda tangan tetap dicetak dengan titik-titik */ }
+  // singkatan unik
+  const used=new Map(), abbr=subjects.map(sn=>{ let a=legerAbbr(sn); const k=a.toLowerCase(); const n=(used.get(k)||0)+1; used.set(k,n); return n>1? a+n : a; });
+  const rows=perStudent.map(p=>{
+    const g=subjects.map(sn=>p.grades.find(x=>x.subjectName===sn));
+    const vals=g.filter(x=>x && x.final!==null && x.final!==undefined).map(x=>Number(x.final));
+    const sum=vals.reduce((a,b)=>a+b,0);
+    return {id:p.student.id, name:p.student.name, nis:p.student.nis||'', g, n:vals.length, sum, avg:vals.length? sum/vals.length : 0,
+      ok:vals.length>0 && g.every(x=>x && x.final!==null && x.final!==undefined) && !g.some(x=>x && x.missingComps)};
+  });
+  const rankOf=new Map(rankList(rows).map(x=>[x.id,x.rank]));
+  const anyUnranked=rows.some(r=>!rankOf.has(r.id));
+  const e=escapeHtml, dash='–';
+  const body=rows.map((r,i)=>`<tr><td class="c">${i+1}</td><td class="c">${e(r.nis)}</td><td class="nm">${e(r.name)}</td>${r.g.map(x=>`<td class="c">${x&&x.final!==null&&x.final!==undefined?e(String(x.final))+(x.missingComps?'*':''):dash}</td>`).join('')}<td class="c b">${r.n?Math.round(r.sum*100)/100:dash}</td><td class="c b">${r.n?fmtAvg(r.avg):dash}</td><td class="c b">${rankOf.get(r.id)||dash}</td></tr>`).join('');
+  const legend=subjects.map((sn,i)=>`<span><b>${e(abbr[i])}</b> = ${e(sn)}</span>`).join('');
+  const place=sp.report_place||'......................', tgl=issue? formatIsoDate(issue) : '........................';
+  const html=`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Leger ${e(kelas.name||'')} ${e(tahun.name||'')} ${e(semester)}</title><style>
+@page{size:landscape;margin:9mm 10mm}
+*{box-sizing:border-box}
+body{font-family:Arial,Helvetica,sans-serif;color:#000;margin:0;font-size:10pt}
+.kop{text-align:center;margin-bottom:3mm}.kop .t{font-size:13pt;font-weight:bold;letter-spacing:.5px}.kop .s{font-size:11pt;font-weight:bold}
+.info{display:flex;gap:10mm;justify-content:center;font-size:10pt;margin-bottom:3mm}
+table{border-collapse:collapse;width:100%}
+th,td{border:1px solid #000;padding:1.4mm 1.2mm;font-size:10pt;line-height:1.15}
+th{background:#e5e7eb;font-weight:bold;text-align:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+td.c{text-align:center}td.b{font-weight:bold}td.nm{white-space:nowrap;max-width:62mm;overflow:hidden;text-overflow:ellipsis}
+thead{display:table-header-group}tr{break-inside:avoid}
+tbody tr:nth-child(even) td{background:#f5f5f5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.ket{margin-top:3mm;font-size:8.5pt;display:flex;flex-wrap:wrap;gap:1mm 6mm}
+.note{font-size:8.5pt;margin-top:1.5mm}
+.ttd{display:flex;justify-content:space-between;margin-top:6mm;font-size:10pt;break-inside:avoid}
+.ttd>div{width:70mm;text-align:center}.ttd .sp{height:18mm}
+.noprint{position:fixed;top:6px;right:8px}@media print{.noprint{display:none}}
+</style></head><body>
+<div class="noprint"><button onclick="window.print()">Cetak</button></div>
+<div class="kop"><div class="t">LEGER NILAI AKHIR</div><div class="s">${e(sp.name||'')}</div></div>
+<div class="info"><span>Kelas: <b>${e(kelas.name||'-')}</b></span><span>Tahun Pelajaran: <b>${e(tahun.name||'-')}</b></span><span>Semester: <b>${e(semester)}</b></span><span>Wali Kelas: <b>${e(waliName||'-')}</b></span></div>
+<table><thead><tr><th style="width:8mm">No</th><th style="width:16mm">NIS</th><th>Nama Siswa</th>${abbr.map(a=>`<th>${e(a)}</th>`).join('')}<th>Jumlah</th><th>Rata-rata</th><th>Rank</th></tr></thead><tbody>${body}</tbody></table>
+<div class="ket">${legend}</div>
+<div class="note">Rank = peringkat kelas berdasarkan rata-rata (sama rata-rata → jumlah lebih besar; keduanya sama → peringkat sama).${anyUnranked?' Tanda – pada Rank: nilai belum lengkap sehingga belum diberi peringkat.':''}${rows.some(r=>r.g.some(x=>x&&x.missingComps))?' Tanda * : ada komponen berbobot yang belum dinilai (Nilai Akhir belum final).':''}</div>
+<div class="ttd"><div>Mengetahui,<br>Kepala Sekolah<div class="sp"></div><b><u>${e(sp.principal_name||'...............................')}</u></b>${sp.principal_nip?'<br>NIP. '+e(sp.principal_nip):''}</div>
+<div>${e(place)}, ${e(tgl)}<br>Wali Kelas<div class="sp"></div><b><u>${e(waliName||'...............................')}</u></b>${waliNip?'<br>NIP. '+e(waliNip):''}</div></div>
+<scr`+`ipt>setTimeout(function(){window.print()},400)</scr`+`ipt>
+<`+`/body><`+`/html>`;
+  w.document.open(); w.document.write(html); w.document.close(); w.focus();
 }
 
 async function loadLeger(classId, yearId, semester){
@@ -7646,6 +7716,7 @@ async function loadLeger(classId, yearId, semester){
     const avg=vals.length? roundFinal(vals.reduce((a,b)=>a+b,0)/vals.length) : '-';
     return `<tr><td>${i+1}</td><td>${escapeHtml(p.student.nis)}</td><td>${escapeHtml(p.student.name)}</td>${cells}<td><strong>${avg}</strong></td></tr>`;
   }).join('');
+  state.legerData={key:legerKey, classId, yearId, semester, perStudent, subjects}; // v2.1.7: untuk cetak
   const printBtn=document.getElementById('print-leger');
   if(printBtn) printBtn.style.display='inline-flex';
 }
@@ -8013,7 +8084,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.1.6';
+const APP_VERSION='2.1.7';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
