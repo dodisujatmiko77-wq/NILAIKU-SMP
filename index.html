@@ -1994,7 +1994,7 @@ async function renderPeriode(){
   const rows=periods||[], cls=classes||state.allClasses||[], subs=subjects||state.allSubjects||[];
   const yearName=id=>(state.academicYears.find(y=>y.id===id)||{}).name||'-';
   const classNameLocal=id=>(cls.find(c=>c.id===id)||{}).name||'-';
-  const subjectNameLocal=id=>(subs.find(x=>x.id===id)||{}).name||'-';
+  const subjectNameLocal=id=>{ const x=subs.find(v=>v.id===id); return x? subjectDisplayName(x) : '-'; }; // v2.1.8: mapel agama diberi nama agamanya
   const lockedByIds=[...new Set(rows.map(r=>r.locked_by).filter(Boolean))];
   let lockers={};
   if(lockedByIds.length){
@@ -6384,12 +6384,13 @@ function renderRaporSiswa(){
     </div>
     <div class="panel">
       <h2 style="margin-top:0;">Rapor Digital</h2>
-      <div class="helptext">Pilih bagian dokumen dan siswa yang akan dicetak, lalu klik Pratinjau. Urutan cetak: Cover → Identitas Sekolah → Identitas Murid → Isi Rapor → Keterangan Pindah (Mutasi). Setiap bagian dapat dicetak terpisah maupun bersama — mis. untuk cetak ulang tiap semester cukup centang Isi Rapor.</div>
+      <div class="helptext">Pilih bagian dokumen dan siswa yang akan dicetak, lalu klik Pratinjau. Urutan cetak: Cover → Identitas Sekolah → Identitas Murid → Isi Rapor → Prestasi → Keterangan Pindah (Mutasi). Halaman Prestasi hanya tercetak untuk siswa yang punya data prestasi pada semester ini. Setiap bagian dapat dicetak terpisah maupun bersama — mis. untuk cetak ulang tiap semester cukup centang Isi Rapor.</div>
       <div style="display:flex; gap:18px; flex-wrap:wrap; align-items:center; margin:10px 0;">
         <label><input type="checkbox" id="rp-o-cover" ${o.cover?'checked':''}> Cover</label>
         <label><input type="checkbox" id="rp-o-school" ${o.school?'checked':''}> Identitas Sekolah</label>
         <label><input type="checkbox" id="rp-o-identity" ${o.identity?'checked':''}> Identitas Murid</label>
         <label><input type="checkbox" id="rp-o-body" ${o.body?'checked':''}> Isi Rapor</label>
+        <label><input type="checkbox" id="rp-o-prestasi" ${o.prestasi?'checked':''}> Prestasi</label>
         <label><input type="checkbox" id="rp-o-mutasi" ${o.mutasi?'checked':''}> Keterangan Pindah (Mutasi)</label>
         <label>Kertas: <select id="rp-o-paper">${Object.keys(PAPER_CSS).map(k=>`<option value="${k}" ${o.paper===k?'selected':''}>${PAPER_CSS[k].label}</option>`).join('')}</select></label>
         <button class="btn btn-primary btn-sm" id="rp-preview" type="button">Pratinjau &amp; Cetak Siswa Terpilih</button>
@@ -6403,8 +6404,8 @@ function renderRaporSiswa(){
   document.getElementById('rp-tahun')?.addEventListener('change', e=>{ state.activeAcademicYearId=e.target.value||null; savePrefs(); renderRaporSiswa(); });
   document.getElementById('rp-semester')?.addEventListener('change', e=>{ state.semester=e.target.value==='Genap'?'Genap':'Ganjil'; savePrefs(); renderRaporSiswa(); });
   document.getElementById('rp-kelas')?.addEventListener('change', e=>{ state.activeClassId=e.target.value||null; savePrefs(); renderRaporSiswa(); });
-  const syncOpts=()=>{ raporPrintOpts={cover:document.getElementById('rp-o-cover').checked, school:document.getElementById('rp-o-school').checked, identity:document.getElementById('rp-o-identity').checked, body:document.getElementById('rp-o-body').checked, mutasi:document.getElementById('rp-o-mutasi').checked, paper:document.getElementById('rp-o-paper').value}; };
-  ['rp-o-cover','rp-o-identity','rp-o-body','rp-o-paper'].forEach(id=>document.getElementById(id).addEventListener('change', syncOpts));
+  const syncOpts=()=>{ raporPrintOpts={cover:document.getElementById('rp-o-cover').checked, school:document.getElementById('rp-o-school').checked, identity:document.getElementById('rp-o-identity').checked, body:document.getElementById('rp-o-body').checked, prestasi:document.getElementById('rp-o-prestasi').checked, mutasi:document.getElementById('rp-o-mutasi').checked, paper:document.getElementById('rp-o-paper').value}; };
+  ['rp-o-cover','rp-o-school','rp-o-identity','rp-o-body','rp-o-prestasi','rp-o-mutasi','rp-o-paper'].forEach(id=>document.getElementById(id).addEventListener('change', syncOpts));
 
   if(!state.activeClassId || !state.activeAcademicYearId){
     document.getElementById('rapor-list-table').innerHTML='<tr><td colspan="6" class="empty-state">Pilih Tahun Pelajaran dan Kelas terlebih dahulu.</td></tr>';
@@ -6795,7 +6796,7 @@ function raporDocumentHtml(d){
 }
 
 /* ================= COVER, IDENTITAS, PRATINJAU & CETAK (Tahap 17) ================= */
-let raporPrintOpts={cover:true, school:true, identity:true, body:true, mutasi:true, paper:'A4'};
+let raporPrintOpts={cover:true, school:true, identity:true, body:true, prestasi:true, mutasi:true, paper:'A4'};
 const PAPER_CSS={
   A4:{size:'A4 portrait', h:'261mm', w:'180mm', label:'A4 (210 × 297 mm)'},
   F4:{size:'215mm 330mm portrait', h:'294mm', w:'185mm', label:'F4 (215 × 330 mm)'}
@@ -6865,6 +6866,31 @@ function raporSchoolHtml(d){
       ${row('12.','E-mail',v(sp.email))}
     </tbody></table>
   </div>`;
+}
+// v2.1.8: Daftar Prestasi Murid (dari menu Prestasi wali kelas) untuk semester rapor; lampiran setelah Isi Rapor.
+function raporPrestasiHtml(d){
+  const st=d.student||{}, sp=d.sp||{}, list=(d.achievementRows||[]).slice().sort((a,b)=>String(a.achieved_date||'').localeCompare(String(b.achieved_date||'')));
+  const rows=list.map((a,i)=>`<tr><td style="text-align:center;">${i+1}</td><td><strong>${escapeHtml(a.title||'-')}</strong>${a.description?`<div style="margin-top:1mm;">${escapeHtml(a.description)}</div>`:''}</td><td style="text-align:center;">${escapeHtml(a.level||'-')}</td><td style="text-align:center;">${a.achieved_date?escapeHtml(formatIsoDate(a.achieved_date)):'-'}</td></tr>`).join('');
+  const info=(l,v)=>`<tr><td style="width:38mm; padding:0.6mm 0;">${l}</td><td style="width:4mm;">:</td><td>${v}</td></tr>`;
+  return `<div class="mt-title">DAFTAR PRESTASI MURID</div>
+    <table style="border-collapse:collapse; font-size:11pt; margin:4mm 0 5mm;"><tbody>
+      ${info('Nama Murid',`<strong>${escapeHtml(st.name||'-')}</strong>`)}
+      ${info('NIS / NISN',`${escapeHtml(st.nis||'-')} / ${escapeHtml(st.nisn||'-')}`)}
+      ${info('Kelas',escapeHtml((d.kelas&&d.kelas.name)||'-'))}
+      ${info('Semester',escapeHtml(d.semester||'-'))}
+      ${info('Tahun Pelajaran',escapeHtml((d.tahun&&d.tahun.name)||'-'))}
+    </tbody></table>
+    <table class="mt-tbl">
+      <colgroup><col style="width:8%"><col style="width:56%"><col style="width:16%"><col style="width:20%"></colgroup>
+      <thead><tr><th>No</th><th>Jenis Prestasi / Keterangan</th><th>Tingkat</th><th>Tanggal</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div style="display:flex; justify-content:space-between; gap:10mm; margin-top:10mm; font-size:11pt;">
+      <div style="text-align:center; min-width:60mm;"><div>&nbsp;</div><div>Kepala Sekolah,</div><div style="height:16mm;"></div>
+        <div><strong style="text-decoration:underline;">${escapeHtml(sp.principal_name||'...............................')}</strong>${sp.principal_nip?('<br>NIP. '+escapeHtml(sp.principal_nip)):''}</div></div>
+      <div style="text-align:center; min-width:60mm;"><div>${escapeHtml(sp.report_place||'......................')}, ${d.issueDate?escapeHtml(formatIsoDate(d.issueDate)):'........................'}</div><div>Wali Kelas,</div><div style="height:16mm;"></div>
+        <div><strong style="text-decoration:underline;">${escapeHtml(d.waliName||'-')}</strong>${d.waliNip&&d.waliNip!=='-'?('<br>NIP. '+escapeHtml(d.waliNip)):''}</div></div>
+    </div>`;
 }
 // Keterangan Pindah Sekolah (keluar): formulir untuk diisi saat mutasi; nama & NIS sudah tercetak.
 function raporMutasiKeluarHtml(d){
@@ -6976,6 +7002,7 @@ function raporPagesHtml(d, o, bodyIdx){
   if(o.school) h+=`<div class="panel rapor-page rp-fixed">${raporSchoolHtml(d)}</div>`;
   if(o.identity) h+=`<div class="panel rapor-page rp-fixed">${raporIdentityHtml(d)}</div>`;
   if(o.body) h+=`<div class="rp-body-pending" data-rpi="${bodyIdx}"></div>`;
+  if(o.prestasi && (d.achievementRows||[]).length) h+=`<div class="panel rapor-page rp-fixed">${raporPrestasiHtml(d)}</div>`; // v2.1.8
   if(o.mutasi){
     h+=`<div class="panel rapor-page rp-fixed">${raporMutasiKeluarHtml(d)}</div>`;
     h+=`<div class="panel rapor-page rp-fixed">${raporMutasiMasukHtml(d)}</div>`;
@@ -7042,7 +7069,7 @@ function paginateRaporBody(placeholder, d){
 async function renderRaporPreview(studentIds, classId, yearId, semester){
   const o={...raporPrintOpts};
   if(!studentIds.length){ toast('Pilih minimal satu siswa.','err'); return; }
-  if(!o.cover && !o.school && !o.identity && !o.body && !o.mutasi){ toast('Pilih minimal satu bagian rapor.','err'); return; }
+  if(!o.cover && !o.school && !o.identity && !o.body && !o.prestasi && !o.mutasi){ toast('Pilih minimal satu bagian rapor.','err'); return; }
   if(studentIds.length>1 && !confirm(`Siapkan ${studentIds.length} rapor untuk dicetak? Proses bisa memakan waktu beberapa saat.`)) return;
   const content=document.getElementById('content');
   let pagesHtml='', warns=[], noDate=false, noIdDate=false; const bodyDocs=[];
@@ -7066,6 +7093,7 @@ async function renderRaporPreview(studentIds, classId, yearId, semester){
     if(!d.issueDate) noDate=true;
     if(!d.identityDate) noIdDate=true;
   }
+  if(!pagesHtml){ toast('Tidak ada halaman untuk dicetak: siswa terpilih belum punya data prestasi pada semester ini.','err'); renderRaporSiswa(); return; } // v2.1.8
   if(noIdDate && o.identity) warns.unshift('Tanggal Keterangan Diri Murid belum diatur (Pengaturan → Tanggal Rapor). Halaman Keterangan Diri sementara memakai Tanggal Penerbitan Rapor.');
   if(noDate && (o.identity||o.body)) warns.unshift('Tanggal penerbitan rapor belum diatur (Pengaturan → Tanggal Rapor). Pada cetakan akan tampil titik-titik untuk diisi manual.');
   const paper=PAPER_CSS[o.paper]||PAPER_CSS.A4;
@@ -8084,7 +8112,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.1.7';
+const APP_VERSION='2.1.8';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -8669,7 +8697,7 @@ async function renderPantau(){
    Wali kelas melihat, untuk setiap mapel di kelasnya, apakah nilai sudah lengkap dan sudah dikunci Admin
    (= siap cetak) tanpa harus menanyakan satu per satu ke guru mapel. Hanya membaca; angka sama dengan Pantau. */
 async function loadKesiapan(P, classIds){
-  const raw=P._raw; if(!raw) return {rows:[], orphans:[], names:new Map()};
+  const raw=P._raw; if(!raw) return {rows:[], orphans:[], extra:[], names:new Map()};
   const Y=state.activeAcademicYearId, S=state.semester;
   const names=new Map((P.profiles||[]).map(p=>[p.id,p]));
   let asg=raw.asg;
@@ -8691,14 +8719,19 @@ async function loadKesiapan(P, classIds){
   const keys=new Set();
   asg.forEach(a=>{ if(classIds.includes(a.class_id)) keys.add(a.class_id+'|'+a.subject_id); });
   raw.periods.forEach(x=>{ if(classIds.includes(x.class_id)) keys.add(x.class_id+'|'+x.subject_id); });
-  const rows=[], orphans=[];
-  keys.forEach(k=>{ const x=raw.buildPair(k, asg); if(!x) return; (x.orphan? orphans : rows).push(x); });
+  const rows=[], orphans=[], extra=[];
+  keys.forEach(k=>{ const x=raw.buildPair(k, asg); if(!x){ // v2.1.8: periode tanpa guru, data & siswa peserta (mis. agama lain)
+      const [c,sid]=k.split('|'); const per=raw.periods.find(p=>p.class_id===c && p.subject_id===sid); const sub=state.allSubjects.find(v=>v.id===sid);
+      if(per && sub) extra.push({period:per, subjectName:subjectDisplayName(sub)}); return; }
+    (x.orphan? orphans : rows).push(x); });
   const ord=(a,b)=>classOrder({name:a.className},{name:b.className}) || compareSubjectNames(a.subjectName,b.subjectName);
   rows.sort(ord); orphans.sort(ord);
-  return {rows, orphans, names};
+  return {rows, orphans, extra, names};
 }
 function kesiapanState(x){
   if(x.period && x.period.status==='LOCKED') return {k:'kunci', pill:'<span class="pill pill-green">Siap cetak · dikunci</span>'};
+  // v2.1.8: ada guru tetapi tidak ada siswa peserta (mis. Agama Kristen di kelas tanpa siswa Kristen) → boleh dikunci
+  if(x.period && !x.students && !x.filled && !x.desc) return {k:'lengkap', pill:'<span class="pill pill-blue">Tanpa siswa peserta · belum dikunci</span>'};
   if(!x.next) return {k:'lengkap', pill:'<span class="pill pill-blue">Lengkap · belum dikunci</span>'};
   return {k:'belum', pill:'<span class="pill pill-orange">Belum lengkap</span>'};
 }
@@ -8741,6 +8774,8 @@ async function renderKesiapan(){
       <td style="text-align:right;white-space:nowrap">${act.join(' ')}</td></tr>`;
   }).join('');
   const lockable=rows.filter((x,i)=>st[i].k==='lengkap' && x.period);
+  const extraOpen=(K.extra||[]).filter(x=>x.period.status!=='LOCKED');
+  const lockIds=[...lockable.map(x=>x.period.id), ...extraOpen.map(x=>x.period.id)];
   const banner=!n? '' : nKunci===n
     ? `<div class="success-note">${icon('check',16)} Semua <b>${n}</b> mapel sudah lengkap dan dikunci — nilai kelas ${escapeHtml(cls.name)} siap dicetak.</div>`
     : nBelum===0
@@ -8757,9 +8792,10 @@ async function renderKesiapan(){
       <div class="kpi"><span class="kpi-ic ic-orange">${icon('clock')}</span><div><div class="k">Belum lengkap</div><div class="v">${nBelum}</div></div></div>
     </div>
     ${banner}
-    <div class="panel"><div class="tc-h"><b>Mapel kelas ${escapeHtml(cls.name)}</b>${admin&&lockable.length?`<button type="button" class="btn btn-primary btn-sm" id="ks-lock-all">${icon('lock',14)} Kunci ${lockable.length} mapel yang lengkap</button>`:''}</div>
+    <div class="panel"><div class="tc-h"><b>Mapel kelas ${escapeHtml(cls.name)}</b>${admin&&lockIds.length?`<button type="button" class="btn btn-primary btn-sm" id="ks-lock-all">${icon('lock',14)} ${lockable.length?`Kunci ${lockable.length} mapel yang lengkap`:'Kunci'}${extraOpen.length?`${lockable.length?' + ':' '}${extraOpen.length} periode tanpa siswa`:''}</button>`:''}</div>
     <div class="tablewrap"><table class="tbl-v2"><thead><tr><th>Mata pelajaran</th><th>Guru</th><th>Kemajuan</th><th>Status</th><th></th></tr></thead><tbody>${body||'<tr><td colspan="5" class="empty-state">Belum ada mapel dengan periode nilai di kelas ini.</td></tr>'}</tbody></table></div></div>
     ${orphanNote}
+    ${(K.extra||[]).length?`<div class="helptext">Periode yang dibuka tetapi tidak diikuti siswa mana pun di kelas ini (mis. mapel agama lain), tidak dihitung: ${(K.extra||[]).map(x=>`${escapeHtml(x.subjectName)} — ${x.period.status==='LOCKED'?'terkunci':'<b>terbuka</b>'}`).join('; ')}.${admin&&extraOpen.length?' Ikut dikunci saat menekan tombol Kunci di atas tabel.':''}</div>`:''}
     <div class="helptext"><b>Lengkap</b> = semua kotak nilai terisi dan deskripsi tersimpan untuk semua siswa. <b>Siap cetak</b> = sudah lengkap dan periode nilainya dikunci Admin, sehingga guru tidak dapat mengubahnya lagi. Kemajuan dihitung sama dengan Pantau Kelengkapan. ${progTimeText()}</div>`;
   bindYearSem();
   const sel=document.getElementById('ks-class'); if(sel) sel.addEventListener('change', ()=>{ state.kesiapanClassId=sel.value; renderKesiapan(); });
@@ -8781,8 +8817,8 @@ async function renderKesiapan(){
   }));
   const la=document.getElementById('ks-lock-all');
   if(la) la.addEventListener('click', ()=>{
-    if(!confirm(`Kunci ${lockable.length} mapel yang sudah lengkap di kelas ${cls.name}? Guru tidak akan dapat mengubah nilai setelah dikunci.`)) return;
-    lock(lockable.map(x=>x.period.id), la);
+    if(!confirm(`Kunci ${lockable.length} mapel yang sudah lengkap${extraOpen.length?` dan ${extraOpen.length} periode tanpa siswa (${extraOpen.map(x=>x.subjectName).join(', ')})`:''} di kelas ${cls.name}? Guru tidak akan dapat mengubah nilai setelah dikunci.`)) return;
+    lock(lockIds, la);
   });
 }
 
