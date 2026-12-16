@@ -367,6 +367,7 @@
   .mt-tbl th,.mt-tbl td{border:0.3mm solid #000 !important; padding:2mm; vertical-align:top; background:transparent !important;}
   .mt-tbl th{text-align:center; font-weight:700; background:#EDEDED !important; white-space:normal; text-transform:none; letter-spacing:normal; font-size:10pt; vertical-align:middle;}
   .mt-tbl td.sig{font-size:10pt; line-height:1.35;}
+  .mt-tbl td{white-space:normal !important; overflow-wrap:anywhere; line-height:1.35;} /* v2.1.10: keterangan panjang turun baris */
   .mt-in{width:100%; border-collapse:collapse; font-size:10.5pt; margin-bottom:8mm;}
   .mt-in td{padding:1.6mm 0; vertical-align:top; border:none !important; background:transparent !important;}
   .mt-in td.n{width:8mm;} .mt-in td.l{width:62mm;} .mt-in td.c{width:4mm;} .mt-in td.sub{padding-left:8mm;}
@@ -8112,7 +8113,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.1.9';
+const APP_VERSION='2.1.10';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
