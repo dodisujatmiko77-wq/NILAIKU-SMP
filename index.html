@@ -6870,25 +6870,25 @@ function raporSchoolHtml(d){
 // v2.1.8: Daftar Prestasi Murid (dari menu Prestasi wali kelas) untuk semester rapor; lampiran setelah Isi Rapor.
 function raporPrestasiHtml(d){
   const st=d.student||{}, sp=d.sp||{}, list=(d.achievementRows||[]).slice().sort((a,b)=>String(a.achieved_date||'').localeCompare(String(b.achieved_date||'')));
-  const rows=list.map((a,i)=>`<tr><td style="text-align:center;">${i+1}</td><td><strong>${escapeHtml(a.title||'-')}</strong>${a.description?`<div style="margin-top:1mm;">${escapeHtml(a.description)}</div>`:''}</td><td style="text-align:center;">${escapeHtml(a.level||'-')}</td><td style="text-align:center;">${a.achieved_date?escapeHtml(formatIsoDate(a.achieved_date)):'-'}</td></tr>`).join('');
-  const info=(l,v)=>`<tr><td style="width:38mm; padding:0.6mm 0;">${l}</td><td style="width:4mm;">:</td><td>${v}</td></tr>`;
+  const rows=list.map((a,i)=>`<tr><td style="text-align:center;">${i+1}</td><td><strong>${escapeHtml(a.title||'-')}</strong>${a.description?`<div style="margin-top:1mm; font-size:10pt;">${escapeHtml(a.description)}</div>`:''}</td><td style="text-align:center;">${escapeHtml(a.level||'-')}</td><td style="text-align:center;">${a.achieved_date?escapeHtml(formatIsoDate(a.achieved_date)):'-'}</td></tr>`).join('');
+  const info=(l,v)=>`<tr><td class="l" style="width:42mm;">${l}</td><td class="c">:</td><td>${v}</td></tr>`;
   return `<div class="mt-title">DAFTAR PRESTASI MURID</div>
-    <table style="border-collapse:collapse; font-size:11pt; margin:4mm 0 5mm;"><tbody>
+    <div class="mt-sub">Semester ${escapeHtml(d.semester||'-')} &nbsp;·&nbsp; Tahun Pelajaran ${escapeHtml((d.tahun&&d.tahun.name)||'-')}</div>
+    <table class="id-tbl" style="margin:0 0 5mm;"><tbody>
       ${info('Nama Murid',`<strong>${escapeHtml(st.name||'-')}</strong>`)}
       ${info('NIS / NISN',`${escapeHtml(st.nis||'-')} / ${escapeHtml(st.nisn||'-')}`)}
       ${info('Kelas',escapeHtml((d.kelas&&d.kelas.name)||'-'))}
-      ${info('Semester',escapeHtml(d.semester||'-'))}
-      ${info('Tahun Pelajaran',escapeHtml((d.tahun&&d.tahun.name)||'-'))}
+      ${info('Nama Sekolah',escapeHtml(sp.name||'-'))}
     </tbody></table>
     <table class="mt-tbl">
-      <colgroup><col style="width:8%"><col style="width:56%"><col style="width:16%"><col style="width:20%"></colgroup>
+      <colgroup><col style="width:8%"><col style="width:54%"><col style="width:17%"><col style="width:21%"></colgroup>
       <thead><tr><th>No</th><th>Jenis Prestasi / Keterangan</th><th>Tingkat</th><th>Tanggal</th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    <div style="display:flex; justify-content:space-between; gap:10mm; margin-top:10mm; font-size:11pt;">
-      <div style="text-align:center; min-width:60mm;"><div>&nbsp;</div><div>Kepala Sekolah,</div><div style="height:16mm;"></div>
+    <div class="rp-sign" style="margin-top:12mm;">
+      <div><div>Mengetahui,</div><div>Kepala Sekolah,</div><div style="height:18mm;"></div>
         <div><strong style="text-decoration:underline;">${escapeHtml(sp.principal_name||'...............................')}</strong>${sp.principal_nip?('<br>NIP. '+escapeHtml(sp.principal_nip)):''}</div></div>
-      <div style="text-align:center; min-width:60mm;"><div>${escapeHtml(sp.report_place||'......................')}, ${d.issueDate?escapeHtml(formatIsoDate(d.issueDate)):'........................'}</div><div>Wali Kelas,</div><div style="height:16mm;"></div>
+      <div><div>${escapeHtml(sp.report_place||'......................')}, ${d.issueDate?escapeHtml(formatIsoDate(d.issueDate)):'........................'}</div><div>Wali Kelas,</div><div style="height:18mm;"></div>
         <div><strong style="text-decoration:underline;">${escapeHtml(d.waliName||'-')}</strong>${d.waliNip&&d.waliNip!=='-'?('<br>NIP. '+escapeHtml(d.waliNip)):''}</div></div>
     </div>`;
 }
@@ -8112,7 +8112,7 @@ function studentHistoryHtml(h){
 /* ================= v2.0 TAMPILAN BARU ================= */
 // Tampilan baru (percobaan): ikon garis, menu berkelompok, Beranda "Tugas Saya", Dasbor Admin,
 // Pantau Kelengkapan, alur langkah mapel, dan menu bawah di HP. Perhitungan nilai tidak berubah.
-const APP_VERSION='2.1.8';
+const APP_VERSION='2.1.9';
 const ICONS={
   home:'<path d="M3 10.5 12 3l9 7.5V21H3z"/><path d="M9 21v-6h6v6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
